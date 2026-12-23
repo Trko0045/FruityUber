@@ -9,7 +9,7 @@
   #head, #foot { padding: 8px 12px; display: flex; justify-content: space-between; }
   #head { font-weight: 700; }
   #foot { color: #b9bcc6; }
-  #view { position: relative; width: 260px; height: 240px; overflow: hidden; background: #f7f7f7; }
+  #view { position: relative; width: 260px; height: 240px; overflow: hidden; background: #000; }
   #map { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 1s linear; }
   .mark { position: absolute; left: 0; top: 0; transition: transform 1s linear; }
   .dot { width: 9px; height: 9px; margin: -7px; border: 2px solid #fff; border-radius: 50%; }
@@ -19,7 +19,7 @@
          border-bottom: 18px solid #ffd60a; filter: drop-shadow(0 0 2px #000); }
   #picker { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; }
   #frame { position: absolute; left: 50%; top: 50%; width: 60vh; height: 86vh; transform: translate(-50%, -50%);
-           overflow: hidden; border-radius: 16px; background: #f7f7f7; cursor: crosshair; }
+           overflow: hidden; border-radius: 16px; background: #000; cursor: crosshair; }
   #big { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; }
   #hint { position: absolute; top: 2vh; width: 100%; text-align: center; font-weight: 700; }
 </style>
@@ -28,7 +28,7 @@
 <div id="box">
   <div id="head"><span id="name"></span><span id="status"></span></div>
   <div id="view">
-    <img id="map" src="map.png" alt="">
+    <img id="map" alt="">
     <div id="target" class="mark dot"></div>
     <div id="me" class="mark dot"></div>
     <div id="car" class="mark"></div>
@@ -37,7 +37,7 @@
 </div>
 <div id="picker">
   <div id="hint">Click to pick a destination. Scroll to zoom, drag to move, Esc to close.</div>
-  <div id="frame"><img id="big" src="map.png" alt="" draggable="false"></div>
+  <div id="frame"><img id="big" alt="" draggable="false"></div>
 </div>
 <script>
 // Only CSS transforms change while driving, so the picture is never redrawn by us.
@@ -45,11 +45,18 @@ const $ = id => document.getElementById(id);
 const W = 260, H = 240;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+function setMap(img, file) {
+  if (img.getAttribute('src') !== file) img.src = file;
+}
+
 function draw(d) {
+  setMap($('map'), d.map.file);
   const pixel = (x, y) => [d.map.originX + x / d.map.metres, d.map.originY - y / d.map.metres];
   const car = pixel(d.x, d.y), target = pixel(d.tx, d.ty);
   // zoom so the destination fits, within what the picture can show sharply
-  const zoom = clamp(110 / Math.max(Math.abs(target[0] - car[0]), Math.abs(target[1] - car[1]), 1), 1.2, 3.5);
+  // limits are in screen pixels per metre, so any picture size shows the same area
+  const zoom = clamp(110 / Math.max(Math.abs(target[0] - car[0]), Math.abs(target[1] - car[1]), 1),
+    0.08 * d.map.metres, 0.35 * d.map.metres);
   const at = p => [W / 2 + (p[0] - car[0]) * zoom, H / 2 + (p[1] - car[1]) * zoom];
   const place = (el, p, extra = '') => { el.style.transform = `translate(${p[0]}px, ${p[1]}px) ${extra}`; };
 
@@ -67,9 +74,12 @@ let drag = null;
 const post = (name, body) => fetch(`https://${GetParentResourceName()}/${name}`, { method: 'POST', body: JSON.stringify(body) });
 
 function show() {
-  const f = $('frame');
-  view.x = clamp(view.x, Math.min(0, f.clientWidth - 501 * view.z), Math.max(0, f.clientWidth - 501 * view.z));
-  view.y = clamp(view.y, Math.min(0, f.clientHeight - 760 * view.z), Math.max(0, f.clientHeight - 760 * view.z));
+  const f = $('frame'), w = $('big').naturalWidth, h = $('big').naturalHeight;
+  view.x = clamp(view.x, Math.min(0, f.clientWidth - w * view.z), Math.max(0, f.clientWidth - w * view.z));
+  view.y = clamp(view.y, Math.min(0, f.clientHeight - h * view.z), Math.max(0, f.clientHeight - h * view.z));
+  // centre the picture while it is smaller than the frame
+  if (w * view.z < f.clientWidth) view.x = (f.clientWidth - w * view.z) / 2;
+  if (h * view.z < f.clientHeight) view.y = (f.clientHeight - h * view.z) / 2;
   $('big').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
 }
 
@@ -103,10 +113,15 @@ window.addEventListener('keydown', e => {
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'picker') {
     $('picker').style.display = 'block';
-    const f = $('frame');
-    view.z = view.min = Math.min(f.clientWidth / 501, f.clientHeight / 760);
-    view.x = view.y = 0;
-    show();
+    const f = $('frame'), img = $('big');
+    const fit = () => {
+      view.z = view.min = Math.min(f.clientWidth / img.naturalWidth, f.clientHeight / img.naturalHeight);
+      view.x = view.y = 0;
+      show();
+    };
+    img.onload = fit;
+    setMap(img, data.map.file);
+    if (img.complete && img.naturalWidth) fit();
     return;
   }
   if (data.type === 'pickerClose') { drag = null; $('picker').style.display = 'none'; return; }

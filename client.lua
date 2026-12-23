@@ -245,6 +245,17 @@ RegisterNetEvent('fp_uber:task', function(vehNet, driverNet, seq, task)
 end)
 
 -- ride over: give the driver back the manners of an ordinary ped and let him drive on
+-- two short honks, run by whoever controls the car so everyone nearby hears it
+RegisterNetEvent('fp_uber:honk', function(vehNet)
+    local veh = entityFrom(vehNet)
+    if veh == 0 or not NetworkHasControlOfEntity(veh) then return end
+    for _ = 1, 2 do
+        StartVehicleHorn(veh, 400, `HELDDOWN`, false)
+        Wait(700)
+        if not DoesEntityExist(veh) then return end
+    end
+end)
+
 RegisterNetEvent('fp_uber:release', function(vehNet, driverNet)
     local veh, driver = entityFrom(vehNet), entityFrom(driverNet)
     applied[driverNet] = nil
@@ -371,7 +382,7 @@ end
 RegisterNetEvent('fp_uber:openPicker', function(map)
     picker = map
     SetNuiFocus(true, true)
-    SendNUIMessage({ type = 'picker' })
+    SendNUIMessage({ type = 'picker', map = map })
 end)
 
 RegisterNUICallback('pick', function(data, cb)

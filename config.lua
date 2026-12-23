@@ -36,9 +36,13 @@ Config.Places = { -- max 39. Coordinates are approximate, check them in game
 
 Config.DriveSpeed = 18.0       -- metres per second (about 65 km/h)
 Config.DrivingStyle = 524459   -- stops at lights, stays on roads (no dirt shortcuts)
-Config.ShowMap = true            -- own ride map in the top right corner
--- lines web/map.png up with the game: the pixel where x=0, y=0 is, and metres per pixel
-Config.Map = { originX = 227, originY = 515, metres = 15.3 }
+Config.Honk = true               -- driver honks twice when he arrives for you
+Config.ShowMap = false           -- pop-up ride map in the top right corner
+Config.MapPicker = false         -- pop-up 'Pick on map' window
+-- map picture in web/, the pixel in it where x=0, y=0 is, and metres per pixel
+Config.Map = { file = 'map.png', originX = 494.5, originY = 1299.8, metres = 5.69 }
+-- has the area north of Paleto, but is less sharp:
+-- Config.Map = { file = 'map_north.png', originX = 227, originY = 515, metres = 15.3 }
 Config.MaxActiveRides = 8
 Config.Cooldown = 60           -- seconds between orders
 Config.PickupTimeout = 600     -- seconds before a driver who never arrives is given up on

@@ -390,6 +390,9 @@ local function tick(src, ride)
             setTask(ride, 'stop')
             setPhase(ride, 'waiting')
             notify(src, 'Your car is here. Press F to get in.')
+            if Config.Honk and owner and owner > 0 then
+                TriggerClientEvent('fp_uber:honk', owner, NetworkGetNetworkIdFromEntity(ride.veh))
+            end
         elseif now - ride.phaseAt > Config.PickupTimeout then
             if not ride.paid then
                 return finish(src, 'Your driver could not reach you. You were not charged.')
@@ -570,6 +573,13 @@ local function statusScreen(ride, toast)
         items[#items + 1] = { label = 'Cancel ride', sub = 'Free', action = 'cancel', style = 'danger' }
     end
     local text = ('%s\n%s to %s, %s'):format(STATUS[ride.phase], ride.car.name, ride.dest.name, money(ride.price))
+    -- progress in words, straight line distance (tap Refresh to update)
+    if (ride.phase == 'coming' or ride.phase == 'riding') and ride.veh and DoesEntityExist(ride.veh) then
+        local left = dist2d(GetEntityCoords(ride.veh), ride.phase == 'riding' and ride.road or ride.pickup)
+        local distance = left >= 1000 and ('%.1f km'):format(left / 1000) or ('%d m'):format(math.floor(left))
+        local minutes = math.max(1, math.floor(left * 1.3 / Config.DriveSpeed / 60 + 0.5))
+        text = ('%s\n%s away, about %d min'):format(text, distance, minutes)
+    end
     return { title = ride.service.name, text = text, items = items, toast = toast }
 end
 
@@ -580,7 +590,10 @@ local function homeScreen(src, service, toast)
         label = 'My waypoint',
         sub = wp and ('from ' .. money(priceFor(src, wp, service, car))) or 'Set one on your map first',
         action = 'dest', data = 0,
-    }, { label = 'Pick on map', sub = 'Click where you want to go', action = 'pick' } }
+    } }
+    if Config.MapPicker then
+        items[#items + 1] = { label = 'Pick on map', sub = 'Click where you want to go', action = 'pick' }
+    end
     for i, place in ipairs(Config.Places) do
         if #items >= 40 then break end
         items[#items + 1] = {
@@ -639,7 +652,7 @@ local function route(service, src, action, data)
 
     if orders[src] and (action == 'dest' or action == 'car' or action == 'pick') then
         return home()
-    elseif action == 'pick' then
+    elseif action == 'pick' and Config.MapPicker then
         picks[src], picking[src] = nil, true
         TriggerClientEvent('fp_uber:openPicker', src, Config.Map)
         return {
