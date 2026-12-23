@@ -1,0 +1,35 @@
+fx_version 'cerulean'
+game 'gta5'
+lua54 'yes'
+
+name 'fp_uber'
+description 'Ride and taxi apps for FruityPhone'
+version '2.0.0'
+
+shared_script 'shared/config.lua'
+
+server_scripts {
+    'server/state.lua',
+    'server/rides.lua',
+    'server/drive.lua',
+    'server/app.lua',
+}
+
+client_scripts {
+    'client/util.lua',
+    'client/roads.lua',
+    'client/driver.lua',
+    'client/rider.lua',
+    'client/ui.lua',
+}
+
+ui_page 'web/index.html'
+
+files {
+    'web/index.html',
+    'web/style.css',
+    'web/app.js',
+    'web/img/*.png',
+}
+
+dependencies { '/onesync', 'FruityPhone' }
