@@ -1,6 +1,7 @@
 local orders, selection, waypoints = {}, {}, {}
 local released = {} -- cars that finished their ride and now drive around as traffic
 local lastOrder, lastWaypoint = {}, {}
+local picks, picking = {}, {} -- spots clicked on our own map
 local token = 0
 
 ---------------------------------------------------------------- helpers
@@ -27,6 +28,7 @@ end
 
 local function destination(src, index)
     if index == 0 then return waypoints[src] end
+    if index == -1 then return picks[src] end
     return Config.Places[index]
 end
 
@@ -169,7 +171,7 @@ local function order(src, mode)
     token = token + 1
     lastOrder[src] = os.time()
     local new = {
-        token = token, respawns = 0, service = service, car = car, mode = mode, seq = 0, phase = 'spawning', phaseAt = os.time(),
+        token = token, service = service, car = car, mode = mode, seq = 0, phase = 'spawning', phaseAt = os.time(),
         dest = { name = dest.name, x = dest.x, y = dest.y, z = dest.z },
     }
     new.road = new.dest -- replaced by the nearest road point once the client answers
@@ -280,7 +282,7 @@ RegisterNetEvent('fp_uber:spawn', function(reply, x, y, z, heading, pickupPoint,
 
     ride.pickup, ride.askedFrom, ride.askedAt = pickup, me, os.time()
     ride.lastPos, ride.movedAt = vector3(x, y, z), os.time()
-    ride.best, ride.bestAt = math.huge, os.time()
+    ride.best, ride.bestAt, ride.warned = math.huge, os.time(), false
     ride.seatedAt, ride.autoTried, ride.outAt = nil, nil, nil
     setTask(ride, 'goto', pickup)
     setPhase(ride, 'coming')
@@ -298,6 +300,13 @@ RegisterNetEvent('fp_uber:waypoint', function(x, y, z)
     lastWaypoint[src] = now
     if not isCoord(x, y, z) then return end
     waypoints[src] = { name = 'My waypoint', x = x, y = y, z = z }
+end)
+
+RegisterNetEvent('fp_uber:picked', function(x, y, z)
+    local src = source
+    if not picking[src] then return end -- only after the app opened the map
+    picking[src] = nil
+    if isCoord(x, y, z) then picks[src] = { name = 'Picked spot', x = x, y = y, z = z } end
 end)
 
 ---------------------------------------------------------------- the ride
@@ -362,25 +371,17 @@ local function tick(src, ride)
     local carPos = GetEntityCoords(ride.veh)
     local seated = GetVehiclePedIsIn(ped, false) == ride.veh
     local owner = NetworkGetEntityOwner(ride.driver)
-    ride.ownerlessSince = (not owner or owner <= 0) and (ride.ownerlessSince or now) or nil
     if #(carPos - ride.lastPos) > 3.0 then ride.lastPos, ride.movedAt = carPos, now end
 
     if ride.phase == 'coming' then
         local left = dist2d(carPos, ride.pickup)
-        local frozen = ride.ownerlessSince and now - ride.ownerlessSince >= 10
-        if left < ride.best - 15.0 then ride.best, ride.bestAt = left, now end
         local close = #(carPos - GetEntityCoords(ped)) < 12.0
-        local hopeless = frozen or now - ride.bestAt >= 45 or now - ride.phaseAt > Config.PickupTimeout
-        if hopeless and left >= 25.0 and not close and ride.respawns < 2 then
-            -- stuck or not streamed to anyone: swap in a new car nearby
-            ride.respawns = ride.respawns + 1
-            removeEntities(ride)
-            ride.veh, ride.driver, ride.busy, ride.ownerlessSince = nil, nil, false, nil
-            setPhase(ride, 'spawning')
-            TriggerClientEvent('fp_uber:map', src, nil)
-            TriggerClientEvent('fp_uber:findSpawn', src, newToken(ride), ride.road, ride.respawns)
-            return notify(src, 'Your driver got stuck. Another one is on the way.')
-        elseif close or left < 8.0 or (left < 25.0 and now - ride.movedAt >= 6) then
+        if left < ride.best - 15.0 then ride.best, ride.bestAt = left, now end
+        if not ride.warned and left >= 25.0 and now - ride.bestAt >= Config.DelayNotice then
+            ride.warned = true -- only tell them, the rider decides
+            notify(src, 'Your driver is delayed. Tap Expedite in the app if you want.')
+        end
+        if close or left < 8.0 or (left < 25.0 and now - ride.movedAt >= 6) then
             setTask(ride, 'stop')
             setPhase(ride, 'waiting')
             notify(src, 'Your car is here. Press F to get in.')
@@ -473,6 +474,31 @@ CreateThread(function()
     end
 end)
 
+-- only ever runs when the rider taps Expedite
+local function expedite(src)
+    local ride = orders[src]
+    if not ride or not (ride.phase == 'coming' or (ride.phase == 'riding' and ride.mode == 'drive')) then
+        return false, 'Nothing to expedite'
+    end
+    if os.time() - (ride.expeditedAt or 0) < Config.ExpediteCooldown then return false, 'Give it a moment' end
+
+    if ride.phase == 'coming' then -- a new car, closer by
+        ride.expeditedAt = os.time()
+        removeEntities(ride)
+        ride.veh, ride.driver, ride.busy = nil, nil, false
+        setPhase(ride, 'spawning')
+        TriggerClientEvent('fp_uber:map', src, nil)
+        TriggerClientEvent('fp_uber:findSpawn', src, newToken(ride), ride.road, true)
+    else
+        if GetVehiclePedIsIn(GetPlayerPed(src), false) ~= ride.veh then return false, 'You need to be in the car' end
+        local owner = NetworkGetEntityOwner(ride.driver)
+        if not owner or owner <= 0 then return false, 'Try again in a moment' end
+        ride.expeditedAt = os.time()
+        TriggerClientEvent('fp_uber:nudge', owner, NetworkGetNetworkIdFromEntity(ride.veh), ride.task)
+    end
+    return true
+end
+
 ---------------------------------------------------------------- the app (no Wait in here)
 local function money(amount) return ('%d %s'):format(amount, Config.Currency) end
 
@@ -492,6 +518,12 @@ local function statusScreen(ride, toast)
         items[#items + 1] = {
             label = 'Start ride', sub = ride.paid and 'Already paid' or money(ride.price),
             action = 'start', style = 'good',
+        }
+    end
+    if ride.phase == 'coming' or (ride.phase == 'riding' and ride.mode == 'drive') then
+        items[#items + 1] = {
+            label = 'Expedite', action = 'expedite',
+            sub = ride.phase == 'coming' and 'Send a closer car' or 'Stuck? Move the car along',
         }
     end
     if ride.phase == 'riding' and ride.mode == 'drive' then
@@ -517,7 +549,7 @@ local function homeScreen(src, service, toast)
         label = 'My waypoint',
         sub = wp and ('from ' .. money(priceFor(src, wp, service, car))) or 'Set one on your map first',
         action = 'dest', data = 0,
-    } }
+    }, { label = 'Pick on map', sub = 'Click where you want to go', action = 'pick' } }
     for i, place in ipairs(Config.Places) do
         if #items >= 40 then break end
         items[#items + 1] = {
@@ -553,7 +585,9 @@ end
 
 local function carScreen(src, service, index)
     local dest = type(index) == 'number' and destination(src, index)
-    if not dest then return homeScreen(src, service, 'Set a waypoint on your map first') end
+    if not dest then
+        return homeScreen(src, service, index == -1 and 'No spot picked' or 'Set a waypoint on your map first')
+    end
     selection[src] = { service = service, dest = index }
     if #service.cars == 1 then return modeScreen(src, service, 1) end
     local items = {}
@@ -572,8 +606,19 @@ local function route(service, src, action, data)
     local function home(toast) return homeScreen(src, service, toast) end
     local function result(ok, why, good) return home(not ok and why or good) end
 
-    if orders[src] and (action == 'dest' or action == 'car') then
+    if orders[src] and (action == 'dest' or action == 'car' or action == 'pick') then
         return home()
+    elseif action == 'pick' then
+        picks[src], picking[src] = nil, true
+        TriggerClientEvent('fp_uber:openPicker', src, Config.Map)
+        return {
+            title = service.name, text = 'Click a spot on the map, then tap Continue.',
+            items = {
+                { label = 'Continue', action = 'dest', data = -1, style = 'good' },
+                { label = 'Open map again', action = 'pick' },
+                { label = 'Back', action = 'refresh' },
+            },
+        }
     elseif action == 'dest' then
         return carScreen(src, service, data)
     elseif action == 'car' then
@@ -596,6 +641,9 @@ local function route(service, src, action, data)
             return home('Fast travelling')
         end
         return home('You need to be in the car')
+    elseif action == 'expedite' then
+        local ok, why = expedite(src)
+        return result(ok, why, 'Expediting')
     elseif action == 'map' then
         TriggerClientEvent('fp_uber:mapToggle', src)
         return home()
@@ -644,6 +692,7 @@ AddEventHandler('playerDropped', function()
     orders[src] = nil
     if ride then removeEntities(ride) end
     selection[src], waypoints[src], lastOrder[src], lastWaypoint[src] = nil, nil, nil, nil
+    picks[src], picking[src] = nil, nil
 end)
 
 AddEventHandler('onResourceStop', function(resource)

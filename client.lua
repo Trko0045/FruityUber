@@ -1,4 +1,4 @@
-local applied = {} -- driver netId -> { seq, seen, movedAt, tries }
+local applied = {} -- driver netId -> { seq, seen, movedAt }
 local blip
 
 local function notify(message)
@@ -27,9 +27,10 @@ RegisterNetEvent('fp_uber:blip', function(x, y, z, label)
 end)
 
 -- road point near c. Main roads are preferred, but side streets count when they are clearly closer.
-local function roadNear(c)
-    local mainFound, main = GetClosestVehicleNodeWithHeading(c.x, c.y, c.z, 0, 3.0, 0)
-    local anyFound, any = GetClosestVehicleNodeWithHeading(c.x, c.y, c.z, 1, 3.0, 0)
+local function roadNear(c, zWeight)
+    zWeight = zWeight or 3.0 -- 0.0 ignores height, for points picked on a flat map
+    local mainFound, main = GetClosestVehicleNodeWithHeading(c.x, c.y, c.z, 0, zWeight, 0)
+    local anyFound, any = GetClosestVehicleNodeWithHeading(c.x, c.y, c.z, 1, zWeight, 0)
     local here = vector3(c.x, c.y, c.z)
     local node = mainFound and main or nil
     if anyFound and (not node or #(node - here) > #(any - here) + 15.0) then node = any end
@@ -99,6 +100,11 @@ RegisterNetEvent('fp_uber:findSpawn', function(token, dest, retry)
         checks = 0
     end
     best, bestHeading = best or backup, bestHeading or backupHeading
+    if best then -- face the lane that leads to the rider
+        local found, _, heading = GetNthClosestVehicleNodeFavourDirection(
+            best.x, best.y, best.z, target.x, target.y, target.z, 1, 1, 3.0, 0)
+        if found then bestHeading = heading end
+    end
     if best then
         TriggerServerEvent('fp_uber:spawn', token, best.x, best.y, best.z, bestHeading,
             roadNear(pos), roadNear(dest))
@@ -142,6 +148,14 @@ local function backOnRoad(veh, task)
     SetVehicleOnGroundProperly(veh)
 end
 
+RegisterNetEvent('fp_uber:nudge', function(vehNet, task)
+    local veh = entityFrom(vehNet)
+    if veh == 0 or not NetworkHasControlOfEntity(veh) or task.kind ~= 'goto' then return end
+    local driver = GetPedInVehicleSeat(veh, -1)
+    backOnRoad(veh, task)
+    if driver ~= 0 and not IsPedAPlayer(driver) then giveDriveTask(driver, veh, task) end
+end)
+
 RegisterNetEvent('fp_uber:task', function(vehNet, driverNet, seq, task)
     local veh, driver = entityFrom(vehNet), entityFrom(driverNet)
     if veh == 0 or driver == 0 or not NetworkHasControlOfEntity(driver) then
@@ -173,34 +187,18 @@ RegisterNetEvent('fp_uber:task', function(vehNet, driverNet, seq, task)
 
     local state, now = applied[driverNet], GetGameTimer()
     if not state or state.seq ~= seq or now - state.seen > 3000 then -- new task, or we just took him over
-        state = { seq = seq, seen = now, movedAt = now, tries = 0 }
+        state = { seq = seq, seen = now, movedAt = now }
         applied[driverNet] = state
         giveDriveTask(driver, veh, task)
         return
     end
     state.seen = now
 
-    if state.retaskAt then
-        if now >= state.retaskAt then
-            state.retaskAt, state.movedAt = nil, now
-            giveDriveTask(driver, veh, task)
-        end
-        return
-    end
-
-    local speed = GetEntitySpeed(veh)
-    if speed > 6.0 then state.tries = 0 end
-    if speed > 1.5 or IsVehicleStoppedAtTrafficLights(veh) or task.kind ~= 'goto' then
+    -- never move the car from here: a new route is all a waiting driver gets
+    if GetEntitySpeed(veh) > 1.5 or IsVehicleStoppedAtTrafficLights(veh) or task.kind ~= 'goto' then
         state.movedAt = now
-    elseif now - state.movedAt > 15000 then
-        -- stuck: first a new route, then reverse, then lift him back onto the road
-        state.tries, state.movedAt = state.tries + 1, now
-        if state.tries == 2 then
-            TaskVehicleTempAction(driver, veh, 3, 2500)
-            state.retaskAt = now + 2600
-            return
-        end
-        if state.tries >= 3 then backOnRoad(veh, task) end
+    elseif now - state.movedAt > 30000 then
+        state.movedAt = now
         giveDriveTask(driver, veh, task)
     end
 end)
@@ -320,6 +318,42 @@ RegisterNetEvent('fp_uber:mapToggle', function()
     if mapHidden then SendNUIMessage({ type = 'hide' }) end
 end)
 
+---------------------------------------------------------------- pick a destination on our map
+local picker -- map calibration while the picker is open
+
+local function closePicker()
+    picker = nil
+    SetNuiFocus(false, false)
+    SendNUIMessage({ type = 'pickerClose' })
+end
+
+RegisterNetEvent('fp_uber:openPicker', function(map)
+    picker = map
+    SetNuiFocus(true, true)
+    SendNUIMessage({ type = 'picker' })
+end)
+
+RegisterNUICallback('pick', function(data, cb)
+    cb({})
+    local map = picker
+    if not map then return end
+    closePicker()
+    if type(data.x) ~= 'number' or type(data.y) ~= 'number' then return end
+    -- picture pixel to game coordinates
+    local x, y = (data.x - map.originX) * map.metres, (map.originY - data.y) * map.metres
+    local point = roadNear(vector3(x, y, 0.0), 0.0)
+    if not point then return notify('No road near that spot.') end
+    TriggerServerEvent('fp_uber:picked', point.x, point.y, point.z)
+    notify('Spot picked. Tap Continue in the app.')
+end)
+
+RegisterNUICallback('closePicker', function(_, cb)
+    cb({})
+    closePicker()
+end)
+
 AddEventHandler('onResourceStop', function(resource)
-    if resource == GetCurrentResourceName() and blip then RemoveBlip(blip) end
+    if resource ~= GetCurrentResourceName() then return end
+    if picker then SetNuiFocus(false, false) end
+    if blip then RemoveBlip(blip) end
 end)

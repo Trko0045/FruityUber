@@ -17,6 +17,11 @@
   #me { background: #2f8cff; }
   #car { width: 0; height: 0; margin: -9px -7px; border-left: 7px solid transparent; border-right: 7px solid transparent;
          border-bottom: 18px solid #ffd60a; filter: drop-shadow(0 0 2px #000); }
+  #picker { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; }
+  #frame { position: absolute; left: 50%; top: 50%; width: 60vh; height: 86vh; transform: translate(-50%, -50%);
+           overflow: hidden; border-radius: 16px; background: #f7f7f7; cursor: crosshair; }
+  #big { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; }
+  #hint { position: absolute; top: 2vh; width: 100%; text-align: center; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -29,6 +34,10 @@
     <div id="car" class="mark"></div>
   </div>
   <div id="foot"><span id="dist"></span><span id="eta"></span></div>
+</div>
+<div id="picker">
+  <div id="hint">Click to pick a destination. Scroll to zoom, drag to move, Esc to close.</div>
+  <div id="frame"><img id="big" src="map.png" alt="" draggable="false"></div>
 </div>
 <script>
 // Only CSS transforms change while driving, so the picture is never redrawn by us.
@@ -52,7 +61,55 @@ function draw(d) {
   place($('car'), [W / 2, H / 2], `rotate(${-d.h}deg)`); // game heading: 0 = north, counter clockwise
 }
 
+// full screen picker: x, y = picture offset on screen, z = zoom
+const view = { x: 0, y: 0, z: 1, min: 1 };
+let drag = null;
+const post = (name, body) => fetch(`https://${GetParentResourceName()}/${name}`, { method: 'POST', body: JSON.stringify(body) });
+
+function show() {
+  const f = $('frame');
+  view.x = clamp(view.x, Math.min(0, f.clientWidth - 501 * view.z), Math.max(0, f.clientWidth - 501 * view.z));
+  view.y = clamp(view.y, Math.min(0, f.clientHeight - 760 * view.z), Math.max(0, f.clientHeight - 760 * view.z));
+  $('big').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+}
+
+$('frame').addEventListener('wheel', e => {
+  const r = $('frame').getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const z = clamp(view.z * (e.deltaY < 0 ? 1.25 : 0.8), view.min, view.min * 6);
+  view.x = mx - (mx - view.x) * z / view.z;
+  view.y = my - (my - view.y) * z / view.z;
+  view.z = z;
+  show();
+});
+$('frame').addEventListener('mousedown', e => { drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; });
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) drag.moved = true;
+  view.x = drag.vx + e.clientX - drag.x;
+  view.y = drag.vy + e.clientY - drag.y;
+  show();
+});
+window.addEventListener('mouseup', e => {
+  const d = drag;
+  drag = null;
+  if (!d || d.moved || e.button !== 0) return;
+  const r = $('frame').getBoundingClientRect();
+  post('pick', { x: (e.clientX - r.left - view.x) / view.z, y: (e.clientY - r.top - view.y) / view.z });
+});
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && $('picker').style.display === 'block') post('closePicker', {});
+});
+
 window.addEventListener('message', ({ data }) => {
+  if (data.type === 'picker') {
+    $('picker').style.display = 'block';
+    const f = $('frame');
+    view.z = view.min = Math.min(f.clientWidth / 501, f.clientHeight / 760);
+    view.x = view.y = 0;
+    show();
+    return;
+  }
+  if (data.type === 'pickerClose') { drag = null; $('picker').style.display = 'none'; return; }
   if (data.type === 'hide') { $('box').style.display = 'none'; return; }
   if (data.type !== 'update') return;
   $('box').style.display = 'block';

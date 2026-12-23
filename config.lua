@@ -41,7 +41,9 @@ Config.ShowMap = true            -- own ride map in the top right corner
 Config.Map = { originX = 227, originY = 515, metres = 15.3 }
 Config.MaxActiveRides = 8
 Config.Cooldown = 60           -- seconds between orders
-Config.PickupTimeout = 120     -- seconds per car before another one is sent (2 retries)
+Config.PickupTimeout = 600     -- seconds before a driver who never arrives is given up on
+Config.DelayNotice = 45        -- not getting closer this long = tell the rider about Expedite
+Config.ExpediteCooldown = 15   -- seconds between Expedite taps
 Config.WaitTimeout = 120       -- driver gives up waiting for you to get in
 Config.AutoStart = 45          -- ride starts by itself this long after you sit down
 Config.FastDelay = 7           -- fast travel: seconds of driving before the fade
