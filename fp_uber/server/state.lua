@@ -4,6 +4,8 @@ Uber = {
     sessions = {},  -- src -> open app: { service, dest, shownRide }
     waypoints = {}, -- src -> waypoint the player's game reported
     lastOrder = {},
+    drivePrefs = {}, -- src -> { avoidUturn, rightSide } from the player's settings, both on if unknown
+    serviceName = {}, -- src -> 'Uber' or 'Taxi', the heading of the player's messages
     lang = {},      -- src -> language code, for texts the server writes (MobilPay history)
     released = {},  -- cars that finished a ride and now drive around as traffic
 }
@@ -52,7 +54,7 @@ end
 
 --- message is the English text; the player's game translates it.
 function Uber.notify(src, message, ...)
-    TriggerClientEvent('fp_uber:notify', src, message, ...)
+    TriggerClientEvent('fp_uber:notify', src, Uber.serviceName[src], message, ...)
 end
 
 function Uber.price(src, dest, service, car)

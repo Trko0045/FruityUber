@@ -8,13 +8,19 @@ local function coverPhone(state)
     pcall(function() exports.FruityPhone:SetPhoneCovered(state) end)
 end
 
+-- settings the server needs for the driver's tasks
+local function sendDrivePrefs()
+    TriggerServerEvent('fp_uber:drivePrefs', Client.enabled('uturn'), Client.enabled('lane'))
+end
+
 local function send(kind, view)
     lastView = view
     local pos = GetEntityCoords(PlayerPedId())
     local theme, language = Client.choice('theme'), Client.choice('language')
     view.me = { x = pos.x, y = pos.y }
     view.prefs = { theme = theme, language = language,
-        safe = Client.enabled('safe'), curb = Client.enabled('curb') }
+        safe = Client.enabled('safe'), curb = Client.enabled('curb'), uturn = Client.enabled('uturn'),
+        lane = Client.enabled('lane') }
     view.theme = theme ~= 'phone' and theme or (layout and layout.theme) or Config.Theme
     view.language = Client.language()
     view.phoneLanguage = layout ~= nil and layout.lang ~= nil -- FruityPhone 1.36.0 or newer
@@ -64,6 +70,13 @@ local function close()
     TriggerServerEvent('fp_uber:closed')
 end
 
+--- Show a message inside the app. False when the app is closed.
+function Client.appToast(text)
+    if not isOpen then return false end
+    SendNUIMessage({ type = 'toast', text = text })
+    return true
+end
+
 local function blockControls()
     local closedAt
     while true do
@@ -82,6 +95,7 @@ RegisterNetEvent('fp_uber:open', function(view)
     isOpen = true
     layout = Client.phone()
     TriggerServerEvent('fp_uber:lang', Client.language())
+    sendDrivePrefs()
     coverPhone(true) -- before taking focus, or the phone closes itself
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(true)
@@ -106,12 +120,25 @@ RegisterNUICallback('action', function(data, cb)
     if type(data.name) == 'string' then TriggerServerEvent('fp_uber:action', data.name, data.data) end
 end)
 
+-- the normal GTA map, to set a waypoint; it then shows in the app as "My waypoint"
+RegisterNUICallback('gamemap', function(_, cb)
+    cb({})
+    if not isOpen then return end
+    close()
+    CreateThread(function()
+        Wait(100) -- let the app give up the mouse first
+        ActivateFrontendMenu(joaat('FE_MENU_VERSION_MP_PAUSE'), false, -1)
+    end)
+end)
+
 -- settings from the app: only known keys and values are stored
 local PREFS = {
     theme = { phone = true, dark = true, light = true },
     language = { phone = true, en = true, da = true },
     safe = { on = true, off = true },
     curb = { on = true, off = true },
+    uturn = { on = true, off = true },
+    lane = { on = true, off = true },
 }
 
 RegisterNUICallback('pref', function(data, cb)
@@ -119,6 +146,7 @@ RegisterNUICallback('pref', function(data, cb)
     if not PREFS[data.key] or not PREFS[data.key][data.value] then return end
     SetResourceKvp('pref_' .. data.key, data.value)
     TriggerServerEvent('fp_uber:lang', Client.language())
+    sendDrivePrefs()
     if isOpen and lastView then send('view', lastView) end
 end)
 

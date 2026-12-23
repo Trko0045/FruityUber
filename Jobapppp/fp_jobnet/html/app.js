@@ -2,7 +2,8 @@
 const RES = typeof GetParentResourceName === 'function' ? GetParentResourceName() : 'fp_jobnet';
 const $ = id => document.getElementById(id);
 const T = {
-  en: { pay:'Pay', every:'{a} kr every {m} min', unpaid:'No salary', next:'Next payment in about {m} min', benefit:'Dagpenge (players without a job)',
+  en: { profile:'Profile', playerId:'Player ID', number:'Phone number', balance:'MobilPay balance', total:'Earned through JobNet',
+        payments:'Latest payments', noPayments:'No payments yet', unknown:'Not available', job:'Job', pay:'Pay', every:'{a} kr every {m} min', unpaid:'No salary', next:'Next payment in about {m} min', benefit:'Dagpenge (players without a job)',
         benefitOn:'Pay dagpenge', amount:'Amount (kr)', minutes:'Every (minutes online)', salary:'Salary in kr (0 = no salary)', saved:'Saved', jobs:'Jobs', mine:'My job', admin:'Admin', free:'Available jobs', none:'No jobs yet', noJob:'You have no job. Pick one under Jobs.',
         take:'Take this job', yours:'Your job', leave:'Leave job', full:'Full', closed:'Closed', locked:'Not available to you',
         unlocks:'Unlocks', nothing:'No extra features', taken:'{n} active', slots:'{n}/{m} taken', reset:'Your job is cleared when the server restarts.',
@@ -12,7 +13,8 @@ const T = {
         players:'Players with a job', nobody:'Nobody has a job right now', remove:'Remove', id:'Script id: {id}',
         gone:'That is no longer there', notAllowed:'You are not allowed to do that', cooldown:'Wait {n} s before changing job',
         slow:'Slow down a little', needName:'Give the job a name', tooMany:'The job list is full', noAnswer:'The server did not answer' },
-  da: { pay:'Løn', every:'{a} kr hver {m}. min', unpaid:'Ingen løn', next:'Næste udbetaling om ca. {m} min', benefit:'Dagpenge (spillere uden job)',
+  da: { profile:'Profil', playerId:'Spiller-ID', number:'Telefonnummer', balance:'MobilPay saldo', total:'Tjent via JobNet',
+        payments:'Seneste udbetalinger', noPayments:'Ingen udbetalinger endnu', unknown:'Ikke tilgængelig', job:'Job', pay:'Løn', every:'{a} kr hver {m}. min', unpaid:'Ingen løn', next:'Næste udbetaling om ca. {m} min', benefit:'Dagpenge (spillere uden job)',
         benefitOn:'Udbetal dagpenge', amount:'Beløb (kr)', minutes:'Hver (minutter online)', salary:'Løn i kr (0 = ingen løn)', saved:'Gemt', jobs:'Job', mine:'Mit job', admin:'Admin', free:'Ledige job', none:'Ingen job endnu', noJob:'Du har intet job. Vælg et under Job.',
         take:'Vælg dette job', yours:'Dit job', leave:'Forlad job', full:'Fyldt', closed:'Lukket', locked:'Ikke tilgængeligt for dig',
         unlocks:'Låser op for', nothing:'Ingen ekstra funktioner', taken:'{n} aktive', slots:'{n}/{m} optaget', reset:'Dit job nulstilles, når serveren genstarter.',
@@ -149,6 +151,32 @@ function editor() {
   return form;
 }
 
+function profilePage(page) {
+  const me = data.me;
+  if (!me) return;
+  const kr = n => n === undefined || n === null ? t('unknown') : `${n.toLocaleString('da-DK')} kr`;
+  const job = list(data.jobs).find(j => j.id === data.mine);
+  const card = el('div', 'card');
+  card.append(el('h3', '', me.name));
+  const rows = [[t('playerId'), me.id], [t('number'), me.number || t('unknown')], [t('job'), job ? job.name : '-'],
+                [t('balance'), kr(me.balance)], [t('total'), kr(me.total)]];
+  rows.forEach(([label, value]) => {
+    const r = el('div', 'row line');
+    r.append(el('span', 'meta', label), el('b', '', String(value)));
+    card.append(r);
+  });
+  page.append(card, el('h2', '', t('payments')));
+  const paid = list(me.payments);
+  if (!paid.length) page.append(el('div', 'card', t('noPayments')));
+  paid.forEach(p => {
+    const r = el('div', 'card row');
+    const left = el('span', '', p.note);
+    left.append(el('br'), el('span', 'meta', new Date(p.time * 1000).toLocaleString('da-DK', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })));
+    r.append(left, el('b', '', `+${kr(p.amount)}`));
+    page.append(r);
+  });
+}
+
 function benefitCard() {
   if (!rules) rules = { ...data.dagpenge };
   const card = el('div', 'card');
@@ -206,11 +234,11 @@ function render() {
   if (!data) return;
   if (!data.admin && tab === 'admin') { tab = 'jobs'; edit = null; }
   $('lang').textContent = lang === 'da' ? 'EN' : 'DA';
-  $('tabs').replaceChildren(...['jobs', 'mine', ...(data.admin ? ['admin'] : [])].map(name => {
+  $('tabs').replaceChildren(...['jobs', 'mine', 'profile', ...(data.admin ? ['admin'] : [])].map(name => {
     const b = el('button', tab === name ? 'on' : '', t(name));
     b.onclick = async () => {
       tab = name; edit = null; rules = null; render(); $('page').scrollTop = 0;
-      if (name === 'mine' && !busy) { await req('list'); render(); }
+      if ((name === 'mine' || name === 'profile') && !busy) { await req('list'); render(); }
     };
     return b;
   }));
@@ -230,6 +258,8 @@ function render() {
     if (!job && d.on && d.amount > 0) page.append(el('div', 'card', `Dagpenge: ${t('every', { a:d.amount, m:d.minutes })}`));
     if (data.nextPay !== undefined) page.append(el('div', 'card', t('next', { m:Math.max(1, Math.ceil(data.nextPay / 60)) })));
     page.append(el('p', 'meta', t('reset')));
+  } else if (tab === 'profile') {
+    profilePage(page);
   } else {
     adminPage(page);
   }
@@ -248,7 +278,8 @@ function place(layout) {
   s.style.transform = `scale(${scale})`;
 }
 
-function close() { $('screen').hidden = true; post('close').catch(() => {}); }
+// the game hides the screen once the phone is back on its home page
+function close() { post('close').catch(() => { $('screen').hidden = true; }); }
 
 window.addEventListener('message', async e => {
   const m = e.data || {};
@@ -260,6 +291,8 @@ window.addEventListener('message', async e => {
     $('screen').hidden = false;
     await req('list');
     render();
+  } else if (m.type === 'toast') {
+    toast(String(m.text));
   } else if (m.type === 'close') {
     $('screen').hidden = true;
   } else if (m.type === 'refresh' && !$('screen').hidden && !edit && !busy) {
@@ -270,5 +303,6 @@ $('x').onclick = close;
 $('lang').onclick = () => { lang = lang === 'da' ? 'en' : 'da'; post('locale', { locale:lang }).catch(() => {}); render(); };
 document.addEventListener('keydown', e => {
   if ($('screen').hidden) return;
-  if (e.key === 'Escape') close();
+  const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox';
+  if (e.key === 'Escape' || (e.key === 'Backspace' && !typing)) close();
 });

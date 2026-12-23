@@ -193,6 +193,16 @@ RegisterNetEvent('fp_uber:lang', function(code)
     if type(code) == 'string' and (code == 'en' or Locales[code]) then Uber.lang[source] = code end
 end)
 
+RegisterNetEvent('fp_uber:drivePrefs', function(avoidUturn, rightSide)
+    local src = source
+    if type(avoidUturn) ~= 'boolean' or type(rightSide) ~= 'boolean' then return end
+    Uber.drivePrefs[src] = { avoidUturn = avoidUturn, rightSide = rightSide }
+    local ride = Uber.orders[src]
+    if ride then -- used from the driver's next task
+        ride.avoidUturn, ride.rightSide = avoidUturn, rightSide
+    end
+end)
+
 RegisterNetEvent('fp_uber:closed', function()
     Uber.sessions[source] = nil
 end)
@@ -240,7 +250,7 @@ AddEventHandler('playerDropped', function()
     local ride = Uber.orders[src]
     if ride then Uber.removeEntities(ride) end
     Uber.orders[src], Uber.sessions[src], Uber.waypoints[src] = nil, nil, nil
-    Uber.lastOrder[src], Uber.lang[src], lastAction[src], lastWaypoint[src] = nil, nil, nil, nil
+    Uber.lastOrder[src], Uber.drivePrefs[src], Uber.serviceName[src], Uber.lang[src], lastAction[src], lastWaypoint[src] = nil, nil, nil, nil
 end)
 
 AddEventHandler('onResourceStop', function(resource)
