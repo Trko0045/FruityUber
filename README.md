@@ -1,4 +1,4 @@
-# fp_uber 1.6.0 - Uber and Taxi apps for FruityPhone
+# fp_uber 1.7.0 - Uber and Taxi apps for FruityPhone
 
 ## Install
 1. Put the `fp_uber` folder in your resources.
@@ -16,6 +16,6 @@ A small ride map shows in the top right. Turn it off with "Map on / off" in the 
 
 The map picture is `web/map.png`. If you swap it for another one, set `Config.Map` to match. After arriving, the car drives off as traffic and is removed once nobody is near it.
 
-The car is never moved on its own. If it is stuck, tap Expedite: on the way to you it sends a new car closer by, during a drive it moves the car a little way along the road.
+Expedite: the driver stops waiting at red lights but still queues behind traffic. The car is never moved on its own. If it has been stuck for a while, a Fix button appears that places it further along the route.
 
 Pick on map: opens the map full screen. Scroll to zoom, drag to move, click to choose, Esc to close. Then tap Continue in the app.
