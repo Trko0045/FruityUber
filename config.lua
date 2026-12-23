@@ -1,0 +1,47 @@
+Config = {}
+
+Config.Currency = 'kr'
+
+-- Each service is its own app on the phone. Add, remove or rename them here.
+-- id: a-z, 0-9 and _ (2 to 24 characters). name: max 16. about: max 50.
+-- price = (base + perKm * distance) * car multi
+-- cars: name, model, multi, info. Addon cars work too. A service with one car skips the car menu.
+-- Add type = 'bike' (or 'heli' etc.) only if a model is not a normal car.
+Config.Services = {
+    {
+        id = 'uber', name = 'Uber', colour = '#000000', about = 'Order a car to anywhere',
+        base = 40, perKm = 25, driver = 'a_m_y_business_01',
+        cars = {
+            { name = 'UberX',   model = 'stanier',     multi = 1.0, info = '3 seats' },
+            { name = 'Comfort', model = 'oracle2',     multi = 1.4, info = '3 seats' },
+            { name = 'XL',      model = 'granger',     multi = 1.8, info = 'Room for the group' },
+            { name = 'Black',   model = 'cognoscenti', multi = 2.5, info = 'Luxury' },
+        },
+    },
+    {
+        id = 'taxi', name = 'Taxi', colour = '#f5c518', about = 'Call a taxi',
+        base = 30, perKm = 30, driver = 'a_m_m_socenlat_01',
+        cars = {
+            { name = 'Taxi', model = 'taxi', multi = 1.0, info = '3 seats' },
+        },
+    },
+}
+
+Config.Places = { -- max 39. Coordinates are approximate, check them in game
+    { name = 'Legion Square', x = 215.8,   y = -920.4,  z = 30.7 },
+    { name = 'Airport',       x = -1037.6, y = -2737.8, z = 20.2 },
+    { name = 'Sandy Shores',  x = 1853.0,  y = 3689.6,  z = 34.3 },
+    { name = 'Paleto Bay',    x = -276.0,  y = 6226.0,  z = 31.5 },
+}
+
+Config.DriveSpeed = 18.0       -- metres per second (about 65 km/h)
+Config.DrivingStyle = 524459   -- stops at lights, stays on roads (no dirt shortcuts)
+Config.ShowMap = true            -- own ride map in the top right corner
+-- lines web/map.png up with the game: the pixel where x=0, y=0 is, and metres per pixel
+Config.Map = { originX = 227, originY = 515, metres = 15.3 }
+Config.MaxActiveRides = 8
+Config.Cooldown = 60           -- seconds between orders
+Config.PickupTimeout = 120     -- seconds per car before another one is sent (2 retries)
+Config.WaitTimeout = 120       -- driver gives up waiting for you to get in
+Config.AutoStart = 45          -- ride starts by itself this long after you sit down
+Config.FastDelay = 7           -- fast travel: seconds of driving before the fade
