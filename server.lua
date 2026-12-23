@@ -69,6 +69,7 @@ local function setTask(order, kind, target)
     order.seq = order.seq + 1
     order.task = {
         kind = kind, speed = Config.DriveSpeed,
+        style = order.rush and Config.RushStyle or Config.DrivingStyle,
         x = target and target.x, y = target and target.y, z = target and target.z,
     }
 end
@@ -282,7 +283,7 @@ RegisterNetEvent('fp_uber:spawn', function(reply, x, y, z, heading, pickupPoint,
 
     ride.pickup, ride.askedFrom, ride.askedAt = pickup, me, os.time()
     ride.lastPos, ride.movedAt = vector3(x, y, z), os.time()
-    ride.best, ride.bestAt, ride.warned = math.huge, os.time(), false
+    ride.best, ride.bestAt, ride.stuck = math.huge, os.time(), false
     ride.seatedAt, ride.autoTried, ride.outAt = nil, nil, nil
     setTask(ride, 'goto', pickup)
     setPhase(ride, 'coming')
@@ -343,6 +344,13 @@ local function replace(src)
     return true
 end
 
+local function setStuck(src, ride, stuck)
+    if stuck and not ride.stuck then
+        notify(src, 'Your driver looks stuck. Open the app and tap Fix.')
+    end
+    ride.stuck = stuck
+end
+
 local function tick(src, ride)
     local now = os.time()
     if ride.phase == 'spawning' then
@@ -376,11 +384,8 @@ local function tick(src, ride)
     if ride.phase == 'coming' then
         local left = dist2d(carPos, ride.pickup)
         local close = #(carPos - GetEntityCoords(ped)) < 12.0
+        setStuck(src, ride, left >= 25.0 and (now - ride.movedAt >= Config.StuckAfter or now - ride.bestAt >= 45))
         if left < ride.best - 15.0 then ride.best, ride.bestAt = left, now end
-        if not ride.warned and left >= 25.0 and now - ride.bestAt >= Config.DelayNotice then
-            ride.warned = true -- only tell them, the rider decides
-            notify(src, 'Your driver is delayed. Tap Expedite in the app if you want.')
-        end
         if close or left < 8.0 or (left < 25.0 and now - ride.movedAt >= 6) then
             setTask(ride, 'stop')
             setPhase(ride, 'waiting')
@@ -399,6 +404,7 @@ local function tick(src, ride)
             ride.task.speed = 8.0
         end
     elseif ride.phase == 'waiting' then
+        ride.stuck = false
         if seated then
             if not ride.seatedAt then
                 ride.seatedAt = now
@@ -423,6 +429,7 @@ local function tick(src, ride)
         end
 
         local left = dist2d(carPos, ride.road)
+        setStuck(src, ride, ride.mode == 'drive' and seated and left >= 25.0 and now - ride.movedAt >= Config.StuckAfter)
         if ride.mode == 'fast' then
             if seated and now - ride.phaseAt >= Config.FastDelay then return fastTravel(src, ride) end
         elseif left < 10.0 or (left < 25.0 and now - ride.movedAt >= 10) then
@@ -474,30 +481,54 @@ CreateThread(function()
     end
 end)
 
--- only ever runs when the rider taps Expedite
+local function driving(ride)
+    return ride and (ride.phase == 'coming' or (ride.phase == 'riding' and ride.mode == 'drive'))
+end
+
+-- hurry: run red lights from now on, still stop behind traffic. Nothing is moved.
 local function expedite(src)
     local ride = orders[src]
-    if not ride or not (ride.phase == 'coming' or (ride.phase == 'riding' and ride.mode == 'drive')) then
-        return false, 'Nothing to expedite'
-    end
-    if os.time() - (ride.expeditedAt or 0) < Config.ExpediteCooldown then return false, 'Give it a moment' end
-
-    if ride.phase == 'coming' then -- a new car, closer by
-        ride.expeditedAt = os.time()
-        removeEntities(ride)
-        ride.veh, ride.driver, ride.busy = nil, nil, false
-        setPhase(ride, 'spawning')
-        TriggerClientEvent('fp_uber:map', src, nil)
-        TriggerClientEvent('fp_uber:findSpawn', src, newToken(ride), ride.road, true)
-    else
-        if GetVehiclePedIsIn(GetPlayerPed(src), false) ~= ride.veh then return false, 'You need to be in the car' end
-        local owner = NetworkGetEntityOwner(ride.driver)
-        if not owner or owner <= 0 then return false, 'Try again in a moment' end
-        ride.expeditedAt = os.time()
-        TriggerClientEvent('fp_uber:nudge', owner, NetworkGetNetworkIdFromEntity(ride.veh), ride.task)
-    end
+    if not driving(ride) then return false, 'Nothing to expedite' end
+    if ride.rush then return false, 'Already expediting' end
+    ride.rush = true
+    local speed = ride.task.speed
+    setTask(ride, 'goto', ride.task)
+    ride.task.speed = speed
     return true
 end
+
+-- only for a stuck car, and only when the rider taps Fix
+local function fix(src)
+    local ride = orders[src]
+    if not driving(ride) or not ride.stuck then return false, 'The car is not stuck' end
+    if ride.phase == 'riding' and GetVehiclePedIsIn(GetPlayerPed(src), false) ~= ride.veh then
+        return false, 'You need to be in the car'
+    end
+    if os.time() - (ride.fixAt or 0) < 10 then return false, 'Give it a moment' end
+    ride.fixAt, token = os.time(), token + 1
+    ride.fixToken = token
+    TriggerClientEvent('fp_uber:findAhead', src, token, GetEntityCoords(ride.veh), ride.task,
+        ride.phase == 'riding')
+    return true
+end
+
+RegisterNetEvent('fp_uber:ahead', function(reply, point, heading)
+    local src = source
+    local ride = orders[src]
+    if not driving(ride) or not ride.stuck or ride.fixToken ~= reply then return end
+    ride.fixToken = nil
+    if type(point) ~= 'table' or not isCoord(point.x, point.y, point.z)
+        or type(heading) ~= 'number' or heading ~= heading then
+        return notify(src, 'No free road further along. Try again shortly.')
+    end
+    if not DoesEntityExist(ride.veh) then return end
+    local away = dist2d(GetEntityCoords(ride.veh), point)
+    local owner = NetworkGetEntityOwner(ride.driver)
+    if away < 8.0 or away > 120.0 or not owner or owner <= 0 then return end
+    ride.stuck, ride.movedAt, ride.bestAt = false, os.time(), os.time()
+    TriggerClientEvent('fp_uber:place', owner, NetworkGetNetworkIdFromEntity(ride.veh),
+        { x = point.x, y = point.y, z = point.z }, heading % 360.0, ride.task)
+end)
 
 ---------------------------------------------------------------- the app (no Wait in here)
 local function money(amount) return ('%d %s'):format(amount, Config.Currency) end
@@ -520,11 +551,11 @@ local function statusScreen(ride, toast)
             action = 'start', style = 'good',
         }
     end
-    if ride.phase == 'coming' or (ride.phase == 'riding' and ride.mode == 'drive') then
-        items[#items + 1] = {
-            label = 'Expedite', action = 'expedite',
-            sub = ride.phase == 'coming' and 'Send a closer car' or 'Stuck? Move the car along',
-        }
+    if driving(ride) and ride.stuck then
+        items[#items + 1] = { label = 'Fix', sub = 'Move the car further along', action = 'fix', style = 'good' }
+    end
+    if driving(ride) and not ride.rush then
+        items[#items + 1] = { label = 'Expedite', sub = 'Run red lights', action = 'expedite' }
     end
     if ride.phase == 'riding' and ride.mode == 'drive' then
         items[#items + 1] = { label = 'Skip to destination', sub = 'Fast travel now', action = 'skip' }
@@ -644,6 +675,9 @@ local function route(service, src, action, data)
     elseif action == 'expedite' then
         local ok, why = expedite(src)
         return result(ok, why, 'Expediting')
+    elseif action == 'fix' then
+        local ok, why = fix(src)
+        return result(ok, why, 'Fixing')
     elseif action == 'map' then
         TriggerClientEvent('fp_uber:mapToggle', src)
         return home()

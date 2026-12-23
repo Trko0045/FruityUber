@@ -120,39 +120,80 @@ end
 
 local function giveDriveTask(driver, veh, task)
     StopBringVehicleToHalt(veh)
+    SetDriveTaskDrivingStyle(driver, task.style or Config.DrivingStyle)
     if task.kind == 'goto' then
         TaskVehicleDriveToCoordLongrange(driver, veh, task.x, task.y, task.z,
-            task.speed, Config.DrivingStyle, 4.0)
+            task.speed, task.style, 4.0)
     else
         TaskVehicleDriveWander(driver, veh, 14.0, Config.DrivingStyle)
     end
 end
 
--- move a hopelessly stuck car a short way along the road towards where it is going
-local function backOnRoad(veh, task)
-    local pos, target = GetEntityCoords(veh), vector3(task.x, task.y, task.z)
-    for n = 1, 30 do
-        local found, node, heading = GetNthClosestVehicleNodeFavourDirection(
-            pos.x, pos.y, pos.z, target.x, target.y, target.z, n, 0, 3.0, 0)
-        if found then
-            local away = #(node - pos)
-            if away > 8.0 and away < 60.0 and #(node - target) < #(pos - target)
-                and not IsPositionOccupied(node.x, node.y, node.z, 3.0, false, true, false, false, false, veh, false) then
-                SetEntityCoords(veh, node.x, node.y, node.z, false, false, false, false)
-                SetEntityHeading(veh, heading)
-                SetVehicleOnGroundProperly(veh)
-                return
+-- a free road spot further along the way from 'from' to 'target', facing the direction of travel
+local function pointAhead(from, target, useRoute)
+    local blip
+    if useRoute then -- the rider sits in the car, so a GPS route from here is the car's route
+        blip = AddBlipForCoord(target.x, target.y, target.z)
+        SetBlipAlpha(blip, 0)
+        SetBlipRoute(blip, true)
+        Wait(600)
+    end
+
+    local function spot(point, dir)
+        local found, node, heading = GetNthClosestVehicleNodeFavourDirection(point.x, point.y, point.z,
+            point.x + dir.x, point.y + dir.y, point.z + dir.z, 1, 1, 3.0, 0)
+        if not found or #(node - from) < 10.0
+            or IsPositionOccupied(node.x, node.y, node.z, 3.0, false, true, false, false, false, 0, false) then
+            return
+        end
+        local rad = math.rad(heading)
+        if -math.sin(rad) * dir.x + math.cos(rad) * dir.y < 0.0 then heading = (heading + 180.0) % 360.0 end
+        return node, heading
+    end
+
+    local node, heading
+    if blip then
+        for _, d in ipairs({ 40.0, 55.0, 70.0 }) do
+            local ok, a = GetPosAlongGpsTypeRoute(true, d, 1)
+            local ok2, b = GetPosAlongGpsTypeRoute(true, d + 10.0, 1)
+            if ok and ok2 and #(a - from) > 15.0 and #(a - from) < 100.0 then
+                node, heading = spot(a, b - a)
+                if node then break end
+            end
+        end
+        RemoveBlip(blip)
+    end
+
+    if not node then -- no GPS route: take a road node that is closer to the target
+        local goal = vector3(target.x, target.y, target.z)
+        for n = 1, 40 do
+            local found, p = GetNthClosestVehicleNodeFavourDirection(
+                from.x, from.y, from.z, goal.x, goal.y, goal.z, n, 0, 3.0, 0)
+            if found and #(p - from) > 20.0 and #(p - from) < 70.0 and #(p - goal) < #(from - goal) then
+                node, heading = spot(p, goal - p)
+                if node then break end
             end
         end
     end
-    SetVehicleOnGroundProperly(veh)
+    return node, heading
 end
 
-RegisterNetEvent('fp_uber:nudge', function(vehNet, task)
+RegisterNetEvent('fp_uber:findAhead', function(token, from, task, useRoute)
+    local node, heading = pointAhead(from, task, useRoute)
+    if node then
+        TriggerServerEvent('fp_uber:ahead', token, { x = node.x, y = node.y, z = node.z }, heading)
+    else
+        TriggerServerEvent('fp_uber:ahead', token)
+    end
+end)
+
+RegisterNetEvent('fp_uber:place', function(vehNet, point, heading, task)
     local veh = entityFrom(vehNet)
-    if veh == 0 or not NetworkHasControlOfEntity(veh) or task.kind ~= 'goto' then return end
+    if veh == 0 or not NetworkHasControlOfEntity(veh) then return end
+    SetEntityCoords(veh, point.x, point.y, point.z, false, false, false, false)
+    SetEntityHeading(veh, heading)
+    SetVehicleOnGroundProperly(veh)
     local driver = GetPedInVehicleSeat(veh, -1)
-    backOnRoad(veh, task)
     if driver ~= 0 and not IsPedAPlayer(driver) then giveDriveTask(driver, veh, task) end
 end)
 
