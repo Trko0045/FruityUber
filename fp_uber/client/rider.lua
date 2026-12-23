@@ -29,8 +29,9 @@ end
 CreateThread(function()
     local veh, nextScan = nil, 0
     while true do
-        local ped, sleep = PlayerPedId(), 500
-        if not IsPedInAnyVehicle(ped, false) then
+        local ped, sleep = PlayerPedId(), 1000
+        if (GlobalState.fp_uberRides or 0) > 0 and not IsPedInAnyVehicle(ped, false) then
+            sleep = 500
             if GetGameTimer() >= nextScan then
                 veh, nextScan = nearbyUber(ped), GetGameTimer() + 500
             end

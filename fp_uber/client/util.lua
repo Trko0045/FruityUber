@@ -24,13 +24,39 @@ function Client.language()
     return phone and phone.lang or Config.Language
 end
 
-function Client.notify(message, ...)
-    BeginTextCommandThefeedPost('STRING')
-    AddTextComponentSubstringPlayerName(Translate(Client.language(), message, ...))
-    EndTextCommandThefeedPostTicker(false, true)
+local serviceName -- heading for messages the server did not send
+
+local function serviceColour(name)
+    for _, service in ipairs(Config.Services) do
+        if service.name == name then return service.colour end
+    end
 end
 
-RegisterNetEvent('fp_uber:notify', Client.notify)
+--- Tell the player something. FruityPhone shows its own notification, with the phone out or away.
+--- While this app is open it lies over the phone screen, so the message is shown inside the app instead.
+local function show(title, message, ...)
+    title = title or Config.Services[1].name
+    local text = Translate(Client.language(), message, ...)
+    if Client.appToast(text) then return end
+
+    local ok = pcall(function()
+        exports.FruityPhone:Notify(title, text, { icon = 'map', colour = serviceColour(title), seconds = 6 })
+    end)
+    if not ok then -- phone not running, or older than 1.41.0: do not lose the message
+        BeginTextCommandThefeedPost('STRING')
+        AddTextComponentSubstringPlayerName(text)
+        EndTextCommandThefeedPostTicker(false, true)
+    end
+end
+
+function Client.notify(message, ...)
+    show(serviceName, message, ...)
+end
+
+RegisterNetEvent('fp_uber:notify', function(title, message, ...)
+    serviceName = title or serviceName
+    show(serviceName, message, ...)
+end)
 
 --- The entity for a network id, or 0 while it is not streamed to us.
 function Client.entityFrom(netId)

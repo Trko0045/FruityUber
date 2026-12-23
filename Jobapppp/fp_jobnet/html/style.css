@@ -35,3 +35,4 @@ input[type=text], input[type=number], textarea { width: 100%; box-sizing: border
 .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .row .btn { width: auto; margin: 0; padding: 7px 12px; }
 #toast { position: absolute; left: 20px; right: 20px; bottom: 24px; background: #000d; color: #fff; padding: 12px; border-radius: 6px; font-size: 14px; text-align: center; }
+.row.line { padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }

@@ -91,7 +91,9 @@ const screens = {
         };
         parts.push(
             preference('safe', 'Safe drop-off', 'Closest safe spot to your destination'),
-            preference('curb', 'Pick up at the curb', 'The car pulls up to the side of the road'));
+            preference('curb', 'Stop at the curb', 'Pickup and drop-off at the side of the road'),
+            preference('uturn', 'Avoid U-turns', 'The driver goes on and around instead'),
+            preference('lane', 'Never the wrong way', 'Starts, drives and stops on the right side'));
         if (view.admin) {
             const toggle = (key, label, sub) => {
                 const node = row(null, t(label), t(sub), null, () => action('setting', { key, value: !view.admin[key] }));
@@ -117,6 +119,7 @@ const screens = {
             return parts;
         }
         parts.push(el('div', { className: 'muted', textContent: t('Pick a place, or tap anywhere on the map') }));
+        parts.push(button(t('Open game map'), '', () => post('gamemap')));
         const list = el('div', { className: 'list' });
         if (!view.places.some((place) => place.id === 0)) {
             list.append(el('div', { className: 'muted', textContent: t('Tip: a waypoint on your GTA map shows up here.') }));
@@ -226,8 +229,8 @@ function fit(points) {
     };
 }
 
-// the points that matter right now
-function focus() {
+// the points that matter right now (not named "focus": that would replace window.focus, which FiveM calls)
+function focusPoints() {
     const view = state.view, ride = view.ride;
     if (view.screen === 'offer') return [view.me, view.dest];
     if (view.screen !== 'ride') return [view.me];
@@ -247,7 +250,7 @@ function place(node, point) {
 
 function drawMap(instant) {
     const view = state.view, ride = view.ride;
-    if (!state.camera || state.follow) fit(focus());
+    if (!state.camera || state.follow) fit(focusPoints());
     const size = mapSize(), camera = state.camera;
     $('world').style.transform =
         `translate(${size.width / 2 - camera.x * camera.zoom}px, ${size.height / 2 - camera.y * camera.zoom}px) scale(${camera.zoom})`;
@@ -332,6 +335,7 @@ function toast(message) {
 }
 
 window.addEventListener('message', ({ data }) => {
+    if (data.type === 'toast') return toast(data.text);
     if (data.type === 'close') {
         $('phone').classList.add('hidden');
         return;

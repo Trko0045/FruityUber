@@ -1,4 +1,4 @@
-# fp_jobnet 1.1.0
+# fp_jobnet 1.3.0
 
 JobNet app for FruityPhone 1.35.0 or newer, including 1.36. The phone itself is not changed.
 
@@ -11,8 +11,11 @@ add_ace resource.fp_jobnet command.remove_principal allow
 add_ace group.admin jobnet.admin allow
 ensure fp_jobnet
 ```
-3. Edit `Config.Unlocks` in `config.lua` so the group names match what your scripts check.
-4. In game: /phone > App Store > Services > JobNet > Get.
+3. Copy `FruityPhone_addon/apps/jobnet_link` into `FruityPhone/apps/`, then `refresh` and `ensure FruityPhone`.
+   Without it everything works, but the profile cannot show the phone number.
+   The server console should show `[jobnet_link] loaded` and `[fp_jobnet] phone numbers: OK`.
+4. Edit `Config.Unlocks` in `config.lua` so the group names match what your scripts check.
+5. In game: /phone > App Store > Services > JobNet > Get.
 
 ## How unlocking works
 While a player holds a job they are in `group.jobnet_<job id>`, which inherits the groups of every
@@ -50,6 +53,14 @@ Set everything in the app under **Admin**.
 - Only time online counts. Changing job starts the clock again.
 - Money goes into MobilPay as play money, shown in the history as `Dagpenge` or `Løn: <job>`.
 - Standing still (AFK) still counts as time online.
+
+## Profile
+Every player sees their own player ID, phone number, job, MobilPay balance, total earned and the last 15
+JobNet payments. Earnings are kept by license, so they survive restarts and a new phone number.
+
+## Notifications
+If an admin removes a player's job, the player gets a phone notification (FruityPhone 1.41.0+), or the game's
+popup on older versions. Pay is announced by MobilPay itself, so JobNet does not send a second one.
 
 ## Behaviour
 - One job per player. Kept through reconnects and `restart fp_jobnet`, cleared when the server restarts.

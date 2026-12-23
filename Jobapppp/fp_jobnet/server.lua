@@ -157,6 +157,57 @@ local function removeHolders(id, notice)
     for _, lic in ipairs(list) do setJob(lic, nil, srcOf[lic], notice) end
 end
 
+---------------------------------------------------------------- profiles
+-- One per player, kept across restarts. The money itself is in the player's MobilPay account.
+
+local MAX_PAYMENTS = 15
+
+local function profileOf(lic)
+    local raw = GetResourceKvpString('p:' .. lic)
+    local ok, p = pcall(json.decode, raw or '')
+    p = ok and type(p) == 'table' and p or {}
+    p.total = math.tointeger(p.total) or 0
+    p.payments = type(p.payments) == 'table' and p.payments or {}
+    return p
+end
+
+local function recordPayment(lic, amount, note)
+    local p = profileOf(lic)
+    p.total = p.total + amount
+    table.insert(p.payments, 1, { amount = amount, note = note, time = os.time() })
+    while #p.payments > MAX_PAYMENTS do table.remove(p.payments) end
+    SetResourceKvp('p:' .. lic, json.encode(p))
+end
+
+-- The number comes from the add-on in FruityPhone/apps/jobnet_link. Say in the console why it is missing.
+local warned
+local function checkNumber()
+    local ok, err = pcall(function() return exports.FruityPhone:GetPlayerNumber(0) end)
+    if ok then
+        warned = nil
+        return print('[fp_jobnet] phone numbers: OK')
+    end
+    if warned then return end
+    warned = true
+    if not LoadResourceFile('FruityPhone', 'apps/jobnet_link/server.lua') then
+        print('^1[fp_jobnet] no phone numbers: FruityPhone/apps/jobnet_link/server.lua is missing^7')
+    else
+        print('^1[fp_jobnet] no phone numbers: the add-on file is there but not loaded. Run: refresh, ensure FruityPhone, ensure fp_jobnet^7')
+        print('^1[fp_jobnet] if it stays, look for a [jobnet_link] or FruityPhone error above: ' .. tostring(err) .. '^7')
+    end
+end
+
+-- the player's own profile; never sent to anyone else
+local function myProfile(src, lic)
+    local p = profileOf(lic)
+    local okNumber, number = pcall(function() return exports.FruityPhone:GetPlayerNumber(src) end)
+    if not (okNumber and number) then checkNumber() end
+    local okBalance, balance = pcall(function() return exports.FruityPhone:GetBalance(src) end)
+    return { id = src, name = cleanText(GetPlayerName(src) or '?', 40) or '?',
+             number = okNumber and number or nil, balance = okBalance and balance or nil,
+             total = p.total, payments = p.payments }
+end
+
 ---------------------------------------------------------------- pay
 
 -- what this player is earning right now: amount, minutes, note for the bank history, key
@@ -186,7 +237,9 @@ local function payTick(seconds)
             if at.secs >= minutes * 60 then
                 at.secs = 0
                 local ok, paid = pcall(function() return exports.FruityPhone:AddMoney(p.src, amount, note) end)
-                if not ok or not paid then
+                if ok and paid then
+                    recordPayment(p.license, amount, note)
+                else
                     print(('^3[fp_jobnet] could not pay %d kr to id %d^7'):format(amount, p.src))
                 end
             end
@@ -250,6 +303,7 @@ local function view(src)
     local out = { jobs = list, mine = mine, admin = admin, dagpenge = dagpenge }
     local lic = license(src)
     if lic then
+        out.me = myProfile(src, lic)
         local amount, minutes, _, key = payFor(lic)
         if amount then
             local at = progress[lic]
@@ -527,6 +581,8 @@ CreateThread(function()
     end
 
     if GetResourceState('FruityPhone') == 'started' then register() end
+    Wait(3000)
+    if GetResourceState('FruityPhone') == 'started' then checkNumber() end
 end)
 
 CreateThread(function()

@@ -61,9 +61,9 @@ Config.Theme = 'dark'
 Config.Language = 'en'
 
 -- map pictures in web/img/, the pixel in them where x=0, y=0 is, and metres per pixel
-Config.Map = { dark = 'map_dark.png', light = 'map_light.png', originX = 494.5, originY = 1299.8, metres = 5.69 }
+Config.Map = { dark = 'map_dark.png', light = 'map_light.png', originX = 494.4, originY = 1269.6, metres = 5.857 }
 -- has the area north of Paleto, but is less sharp:
--- Config.Map = { dark = 'map_north.png', light = 'map_north.png', originX = 227, originY = 515, metres = 15.3 }
+-- Config.Map = { dark = 'map_north.png', light = 'map_north.png', originX = 227.3, originY = 495.3, metres = 15.96 }
 
 Config.MaxActiveRides = 8
 Config.Cooldown = 60           -- seconds between orders
@@ -71,5 +71,6 @@ Config.PickupTimeout = 600     -- seconds before a driver who never arrives is g
 Config.StuckAfter = 30         -- not moving this long = the Fix button appears
 Config.RushStyle = 524331      -- Expedite: as DrivingStyle, but does not stop at red lights
 Config.WaitTimeout = 120       -- driver gives up waiting for you to get in
-Config.AutoStart = 45          -- ride starts by itself this long after you sit down
+Config.Debug = true            -- prints in F8 what the driver does when parking
+Config.AutoStart = 5           -- ride starts by itself this long after you sit down
 Config.FastDelay = 7           -- fast travel: seconds of driving before the fade
