@@ -1,4 +1,4 @@
-# fp_jobnet 1.3.0
+# fp_jobnet 1.3.1
 
 JobNet app for FruityPhone 1.35.0 or newer, including 1.36. The phone itself is not changed.
 

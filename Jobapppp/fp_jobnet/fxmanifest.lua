@@ -5,7 +5,7 @@ lua54 'yes'
 name 'fp_jobnet'
 author 'EESFivePD'
 description 'JobNet for FruityPhone: admins make jobs, players pick one, scripts unlock.'
-version '1.3.0'
+version '1.3.1'
 
 dependency 'FruityPhone'
 

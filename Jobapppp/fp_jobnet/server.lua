@@ -182,7 +182,7 @@ end
 -- The number comes from the add-on in FruityPhone/apps/jobnet_link. Say in the console why it is missing.
 local warned
 local function checkNumber()
-    local ok, err = pcall(function() return exports.FruityPhone:GetPlayerNumber(0) end)
+    local ok, err = pcall(function() return exports.FruityPhone:GetPlayerNumber(-1) end)
     if ok then
         warned = nil
         return print('[fp_jobnet] phone numbers: OK')
@@ -192,8 +192,8 @@ local function checkNumber()
     if not LoadResourceFile('FruityPhone', 'apps/jobnet_link/server.lua') then
         print('^1[fp_jobnet] no phone numbers: FruityPhone/apps/jobnet_link/server.lua is missing^7')
     else
-        print('^1[fp_jobnet] no phone numbers: the add-on file is there but not loaded. Run: refresh, ensure FruityPhone, ensure fp_jobnet^7')
-        print('^1[fp_jobnet] if it stays, look for a [jobnet_link] or FruityPhone error above: ' .. tostring(err) .. '^7')
+        print('^1[fp_jobnet] no phone numbers: ' .. tostring(err) .. '^7')
+        print('^1[fp_jobnet] "No such export" means the add-on is not loaded: refresh, ensure FruityPhone, ensure fp_jobnet^7')
     end
 end
 
