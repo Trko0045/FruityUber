@@ -1,4 +1,4 @@
-# fp_uber 1.7.0 - Uber and Taxi apps for FruityPhone
+# fp_uber 1.10.0 - Uber and Taxi apps for FruityPhone
 
 ## Install
 1. Put the `fp_uber` folder in your resources.
@@ -14,8 +14,10 @@ A small ride map shows in the top right. Turn it off with "Map on / off" in the 
 
 "Drive me there" never fast travels by itself. Services, cars, prices, places and timings are in `config.lua`. An anticheat may flag the fast travel teleport, so allow it there.
 
-The map picture is `web/map.png`. If you swap it for another one, set `Config.Map` to match. After arriving, the car drives off as traffic and is removed once nobody is near it.
+The map picture is set in `Config.Map`. `map.png` is the sharp one; `map_north.png` has the extra area north of Paleto. Another picture needs its own three numbers. After arriving, the car drives off as traffic and is removed once nobody is near it.
 
 Expedite: the driver stops waiting at red lights but still queues behind traffic. The car is never moved on its own. If it has been stuck for a while, a Fix button appears that places it further along the route.
 
 Pick on map: opens the map full screen. Scroll to zoom, drag to move, click to choose, Esc to close. Then tap Continue in the app.
+
+Since 1.10.0 everything stays in the phone: the ride map and Pick on map pop-ups are off. Config.ShowMap and Config.MapPicker turn them back on.
