@@ -11,6 +11,7 @@ function Uber.setTask(ride, kind, target, speed)
         kind = kind, speed = speed or Config.DriveSpeed,
         style = ride.rush and Config.RushStyle or Config.DrivingStyle,
         x = target and target.x, y = target and target.y, z = target and target.z,
+        curb = target and target.curb,
     }
 end
 
@@ -79,7 +80,7 @@ function Uber.fastTravel(src, ride)
     if not hasRider then table.insert(list, 1, src) end -- the rider paid, they always arrive
 
     for i, id in ipairs(list) do
-        TriggerClientEvent('fp_uber:travel', id, ride.road.x, ride.road.y, ride.road.z, i - 1)
+        TriggerClientEvent('fp_uber:travel', id, ride.road.x, ride.road.y, ride.road.z, i - 1, Uber.dropOff)
     end
     Uber.setPhase(ride, 'gone')
     SetTimeout(1500, function()
@@ -89,7 +90,7 @@ end
 
 function Uber.refund(src, ride)
     if not ride.paid then return false end
-    if not exports.FruityPhone:AddMoney(src, ride.price, 'Refund: ride to ' .. ride.dest.name) then
+    if not exports.FruityPhone:AddMoney(src, ride.price, Translate(Uber.lang[src], 'Refund: ride to %s', Translate(Uber.lang[src], ride.dest.name))) then
         print(('[fp_uber] could not refund %d to player %d'):format(ride.price, src))
         return false
     end
@@ -113,17 +114,19 @@ function Uber.order(src, service, car, dest, mode)
     if os.time() - (Uber.lastOrder[src] or 0) < Config.Cooldown then return false, 'No driver free yet' end
 
     Uber.lastOrder[src] = os.time()
+    local gender = math.random(2) == 1 and 'male' or 'female'
+    local names = Config.DriverNames[gender]
     local ride = {
         service = service, car = car, mode = mode, seq = 0, token = Uber.nextToken(),
         phase = 'spawning', phaseAt = os.time(),
         dest = { name = dest.name, x = dest.x, y = dest.y, z = dest.z },
-        driverName = Config.DriverNames[math.random(#Config.DriverNames)],
+        gender = gender, driverName = names[math.random(#names)],
         rating = ('%.1f'):format(math.random(46, 50) / 10),
     }
     ride.road = ride.dest -- replaced by the nearest road point once the client answers
     ride.price = Uber.price(src, ride.dest, service, car)
     Uber.orders[src] = ride
-    TriggerClientEvent('fp_uber:findSpawn', src, ride.token, ride.road)
+    TriggerClientEvent('fp_uber:findSpawn', src, ride.token, ride.road, Uber.dropOff)
     return true
 end
 
@@ -174,7 +177,7 @@ RegisterNetEvent('fp_uber:spawn', function(reply, x, y, z, heading, pickupPoint,
     local ok = waitFor(veh)
     local driver
     if ok and Uber.orders[src] == ride then
-        driver = CreatePed(4, joaat(ride.service.driver), x, y, z + 1.5, heading % 360.0, true, true)
+        driver = CreatePed(ride.gender == 'female' and 5 or 4, joaat(ride.service.drivers[ride.gender]), x, y, z + 1.5, heading % 360.0, true, true)
         ride.driver = driver
         ok = waitFor(driver)
     end
@@ -195,5 +198,5 @@ RegisterNetEvent('fp_uber:spawn', function(reply, x, y, z, heading, pickupPoint,
     ride.seatedAt, ride.autoTried, ride.outAt = nil, nil, nil
     Uber.setTask(ride, 'goto', pickup)
     Uber.setPhase(ride, 'coming')
-    Uber.notify(src, ('Your %s is on the way'):format(ride.car.name))
+    Uber.notify(src, 'Your %s is on the way', ride.car.name)
 end)

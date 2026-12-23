@@ -4,9 +4,12 @@ lua54 'yes'
 
 name 'fp_uber'
 description 'Ride and taxi apps for FruityPhone'
-version '2.0.0'
+version '2.6.0'
 
-shared_script 'shared/config.lua'
+shared_scripts {
+    'shared/config.lua',
+    'shared/locale.lua',
+}
 
 server_scripts {
     'server/state.lua',

@@ -4,10 +4,26 @@ Uber = {
     sessions = {},  -- src -> open app: { service, dest, shownRide }
     waypoints = {}, -- src -> waypoint the player's game reported
     lastOrder = {},
+    lang = {},      -- src -> language code, for texts the server writes (MobilPay history)
     released = {},  -- cars that finished a ride and now drive around as traffic
 }
 
 local token = 0
+
+-- drop-off rules: config defaults, overridden by what admins saved
+Uber.dropOff = {}
+for key, default in pairs(Config.DropOff) do
+    local saved = GetResourceKvpString('dropoff_' .. key)
+    Uber.dropOff[key] = default
+    if saved then Uber.dropOff[key] = saved == '1' end
+end
+
+function Uber.isAdmin(src)
+    for _, ace in ipairs(Config.AdminAces) do
+        if IsPlayerAceAllowed(src, ace) then return true end
+    end
+    return false
+end
 
 --- A new number for every question the server asks a client, so old answers are ignored.
 function Uber.nextToken()
@@ -26,7 +42,7 @@ end
 function Uber.roadPoint(value, near, range)
     if type(value) ~= 'table' or not Uber.isCoord(value.x, value.y, value.z) then return end
     if Uber.dist2d(value, near) > range then return end
-    return { x = value.x, y = value.y, z = value.z }
+    return { x = value.x, y = value.y, z = value.z, curb = value.curb == true or nil }
 end
 
 function Uber.dist2d(a, b)
@@ -34,8 +50,9 @@ function Uber.dist2d(a, b)
     return math.sqrt(dx * dx + dy * dy)
 end
 
-function Uber.notify(src, message)
-    TriggerClientEvent('fp_uber:notify', src, message)
+--- message is the English text; the player's game translates it.
+function Uber.notify(src, message, ...)
+    TriggerClientEvent('fp_uber:notify', src, message, ...)
 end
 
 function Uber.price(src, dest, service, car)

@@ -1,21 +1,90 @@
 -- Everything that needs the game's road data.
 
--- road point near c. Main roads are preferred, but side streets count when they are clearly closer.
-function Client.roadNear(c, zWeight)
-    zWeight = zWeight or 3.0 -- 0.0 ignores height, for points picked on a flat map
-    local mainFound, main = GetClosestVehicleNodeWithHeading(c.x, c.y, c.z, 0, zWeight, 0)
-    local anyFound, any = GetClosestVehicleNodeWithHeading(c.x, c.y, c.z, 1, zWeight, 0)
-    local here = vector3(c.x, c.y, c.z)
-    local node = mainFound and main or nil
-    if anyFound and (not node or #(node - here) > #(any - here) + 15.0) then node = any end
-    if not node then return end
-    local ok, side = GetPointOnRoadSide(node.x, node.y, node.z, -1)
-    if ok and #(side - node) < 8.0 and IsPointOnRoad(side.x, side.y, side.z, 0) then node = side end
+-- eVehicleNodeProperties bits
+local NODE_OFF_ROAD, NODE_SWITCHED_OFF, NODE_TUNNEL, NODE_HIGHWAY, NODE_WATER = 1, 8, 16, 64, 1024
+-- switched off nodes are alleys, yards and private roads: only used when nothing better is near
+local SWITCHED_OFF_PENALTY = 30.0
+local NODE_JUNCTION, NODE_TRAFFIC_LIGHT = 128, 256
+-- a safe drop-off stays out of crossings unless there is nothing else close
+local CROSSING_PENALTY = 25.0
+local CURB_INSET = 1.3 -- metres in from the road edge, so the car does not drive onto the pavement
+
+local function onRoad(node)
     return { x = node.x, y = node.y, z = node.z }
 end
 
-RegisterNetEvent('fp_uber:findRoad', function(token, kind, near)
-    local point = Client.roadNear(near)
+-- the spot at the curb beside a road node; curb = true tells the driver to pull right up to it
+local function atCurb(node)
+    local ok, side = GetPointOnRoadSide(node.x, node.y, node.z, -1)
+    if ok then
+        local width = #(side - node)
+        if width > CURB_INSET and width < 12.0 then
+            local spot = side + (node - side) * (CURB_INSET / width)
+            if IsPointOnRoad(spot.x, spot.y, spot.z, 0) then
+                return { x = spot.x, y = spot.y, z = spot.z, curb = true }
+            end
+        end
+    end
+    return onRoad(node)
+end
+
+-- is this node usable under the rules, and how much worse than an ordinary street is it?
+local function judge(node, rules)
+    if rules.noTunnels and GetInteriorAtCoords(node.x, node.y, node.z) ~= 0 then return false end
+    local ok, _, flags = GetVehicleNodeProperties(node.x, node.y, node.z)
+    if not ok then return true, 0.0 end -- not loaded here yet, checked again when closer
+    if flags & (NODE_OFF_ROAD | NODE_WATER) ~= 0
+        or (rules.noTunnels and flags & NODE_TUNNEL ~= 0)
+        or (rules.noHighways and flags & NODE_HIGHWAY ~= 0) then
+        return false
+    end
+    local penalty = flags & NODE_SWITCHED_OFF ~= 0 and SWITCHED_OFF_PENALTY or 0.0
+    if rules.noCrossings and flags & (NODE_JUNCTION | NODE_TRAFFIC_LIGHT) ~= 0 then
+        penalty = penalty + CROSSING_PENALTY
+    end
+    return true, penalty
+end
+
+-- the best road node around c: close, a real street, and allowed by the rules
+local function bestNode(c, rules, zWeight)
+    local best, bestScore = nil, math.huge
+    for n = 1, 150 do
+        local found, node = GetNthClosestVehicleNodeWithHeading(c.x, c.y, c.z, n, 1, zWeight, 0)
+        if not found then break end
+        local dx, dy, dz = node.x - c.x, node.y - c.y, (node.z - c.z) * zWeight
+        local away = math.sqrt(dx * dx + dy * dy + dz * dz)
+        -- nodes come closest first, so nothing further on can beat the best one
+        if away >= bestScore or math.sqrt(dx * dx + dy * dy) > 280.0 then break end
+        local usable, penalty = judge(node, rules)
+        if usable and away + penalty < bestScore then best, bestScore = node, away + penalty end
+    end
+    return best
+end
+
+--- Road point near c. zWeight 0.0 ignores height, for points picked on a flat map.
+function Client.roadNear(c, zWeight)
+    local node = bestNode(c, {}, zWeight or 3.0)
+    if node then return onRoad(node) end
+end
+
+--- Where the car should wait for the rider.
+function Client.pickupPoint(c)
+    local node = bestNode(c, {}, 3.0)
+    if node then return (Client.enabled('curb') and atCurb or onRoad)(node) end
+end
+
+--- The closest road point to c where a ride is allowed to end, or nil.
+--- The server's rules always apply; the player's safe drop-off setting can only add to them.
+function Client.dropOff(c, rules)
+    local safe = Client.enabled('safe')
+    if safe then rules = { noTunnels = true, noHighways = true, noCrossings = true } end
+    local node = bestNode(c, rules, 3.0)
+    if node then return (safe and atCurb or onRoad)(node) end
+end
+
+RegisterNetEvent('fp_uber:findRoad', function(token, kind, near, rules)
+    local point
+    if kind == 'dest' then point = Client.dropOff(near, rules) else point = Client.pickupPoint(near) end
     if point then TriggerServerEvent('fp_uber:road', token, kind, point) end
 end)
 
@@ -27,8 +96,8 @@ CreateThread(function()
         if IsWaypointActive() then
             local c = GetBlipInfoIdCoord(GetFirstBlipInfoId(8))
             if not sent or #(vector2(c.x, c.y) - sent) > 2.0 then
-                local found, node = GetClosestVehicleNodeWithHeading(c.x, c.y, 0.0, 0, 0.0, 0)
-                if found then
+                local node = Client.roadNear(vector3(c.x, c.y, 0.0), 0.0)
+                if node then
                     sent = vector2(c.x, c.y)
                     TriggerServerEvent('fp_uber:waypoint', node.x, node.y, node.z)
                 end
@@ -46,11 +115,11 @@ local function easyToReach(from, to)
     return road < #(from - to) * 2.0 + 60.0
 end
 
-RegisterNetEvent('fp_uber:findSpawn', function(token, dest, retry)
+RegisterNetEvent('fp_uber:findSpawn', function(token, dest, rules)
     local pos = GetEntityCoords(PlayerPedId())
     local point = Client.roadNear(pos)
     local target = point and vector3(point.x, point.y, point.z) or pos
-    local ideal = retry and 35.0 or 60.0 -- replacements start closer
+    local ideal = 60.0 -- metres away we would like the car to start
     local best, bestHeading, backup, backupHeading
     local checks = 0
     for _, flags in ipairs({ 0, 1 }) do -- main roads first, then any road
@@ -58,8 +127,12 @@ RegisterNetEvent('fp_uber:findSpawn', function(token, dest, retry)
             local found, node, heading = GetNthClosestVehicleNodeWithHeading(pos.x, pos.y, pos.z, n, flags, 3.0, 0)
             if found then
                 local away = #(node - pos)
+                local usable, penalty = judge(node, { noTunnels = true, noHighways = true })
+                local free = not IsPositionOccupied(node.x, node.y, node.z, 4.0, false, true, false, false, false, 0, false)
                 if away >= 20.0 and away <= 180.0 then
                     backup, backupHeading = backup or node, backupHeading or heading
+                end
+                if away >= 20.0 and away <= 180.0 and usable and penalty == 0.0 and free then
                     checks = checks + 1
                     if checks % 4 == 0 then Wait(0) end -- no frame hitch
                     if checks > 24 then break end
@@ -81,7 +154,7 @@ RegisterNetEvent('fp_uber:findSpawn', function(token, dest, retry)
     end
     if best then
         TriggerServerEvent('fp_uber:spawn', token, best.x, best.y, best.z, bestHeading,
-            Client.roadNear(pos), Client.roadNear(dest))
+            Client.pickupPoint(pos), Client.dropOff(dest, rules))
     else
         TriggerServerEvent('fp_uber:spawn', token)
     end

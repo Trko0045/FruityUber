@@ -11,6 +11,7 @@ const state = {
     camera: null,        // { x, y, zoom }: picture pixel in the middle, screen pixels per picture pixel
     follow: true,        // camera follows the ride until the player drags or zooms
     stage: '',           // what the camera was last fitted to
+    settings: false,     // settings screen open
 };
 
 function post(name, body) {
@@ -22,6 +23,14 @@ function post(name, body) {
 }
 
 const action = (name, data) => post('action', { name, data });
+
+/* ---------- translation: the English text is the key ---------- */
+function t(text, values) {
+    const strings = (state.view && state.view.strings) || {};
+    let out = strings[text] || text;
+    for (const [key, value] of Object.entries(values || {})) out = out.replace(`{${key}}`, value);
+    return out;
+}
 
 /* ---------- small DOM helper (text is never parsed as HTML) ---------- */
 function el(tag, props, ...children) {
@@ -57,23 +66,64 @@ const button = (label, style, onClick) =>
 
 /* ---------- screens ---------- */
 const screens = {
+    settings(view) {
+        const choose = (title, key, options) => {
+            const seg = el('div', { className: 'seg' });
+            let chosen = view.prefs[key];
+            if (key === 'language' && chosen === 'phone' && !view.phoneLanguage) chosen = view.language;
+            for (const [value, label] of options) {
+                seg.append(el('button', { className: chosen === value ? 'on' : '', textContent: label,
+                    onclick: () => post('pref', { key, value }) }));
+            }
+            return [el('div', { className: 'muted', textContent: title }), seg];
+        };
+        const parts = [
+            el('h1', { textContent: t('Settings') }),
+            // language names are always written in their own language
+            ...choose(t('Language'), 'language', [...(view.phoneLanguage ? [['phone', t('Phone')]] : []), ['en', 'English'], ['da', 'Dansk']]),
+            ...choose(t('Theme'), 'theme', [['phone', t('Phone')], ['dark', t('Dark')], ['light', t('Light')]]),
+        ];
+        const preference = (key, label, sub) => {
+            const on = view.prefs[key] !== false;
+            const node = row(null, t(label), t(sub), null, () => post('pref', { key, value: on ? 'off' : 'on' }));
+            node.append(el('span', { className: on ? 'switch on' : 'switch' }));
+            return node;
+        };
+        parts.push(
+            preference('safe', 'Safe drop-off', 'Closest safe spot to your destination'),
+            preference('curb', 'Pick up at the curb', 'The car pulls up to the side of the road'));
+        if (view.admin) {
+            const toggle = (key, label, sub) => {
+                const node = row(null, t(label), t(sub), null, () => action('setting', { key, value: !view.admin[key] }));
+                node.append(el('span', { className: view.admin[key] ? 'switch on' : 'switch' }));
+                return node;
+            };
+            parts.push(
+                el('div', { className: 'muted', textContent: `${t('Admin')}: ${t('Applies to every ride on the server')}` }),
+                toggle('noTunnels', 'No drop-off in tunnels', 'Rides end outside'),
+                toggle('noHighways', 'No drop-off on highways', 'Rides end off the highway'));
+        }
+        parts.push(button(t('Done'), 'primary', () => { state.settings = false; render(); }));
+        return [el('div', { className: 'list' }, ...parts)];
+    },
+
     home(view) {
-        const parts = [el('h1', { textContent: 'Where to?' })];
+        const parts = [el('h1', { textContent: t('Where to?') })];
         if (state.spot) {
             parts.push(
-                el('div', { className: 'muted', textContent: 'Pin dropped. Go there?' }),
-                button('Set as destination', 'primary', () => { post('spot', state.spot); state.spot = null; }),
-                button('Remove pin', '', () => { state.spot = null; render(); }));
+                el('div', { className: 'muted', textContent: t('Pin dropped. Go there?') }),
+                button(t('Set as destination'), 'primary', () => { post('spot', state.spot); state.spot = null; }),
+                button(t('Remove pin'), '', () => { state.spot = null; render(); }));
             return parts;
         }
-        parts.push(el('div', { className: 'muted', textContent: 'Pick a place, or tap anywhere on the map' }));
+        parts.push(el('div', { className: 'muted', textContent: t('Pick a place, or tap anywhere on the map') }));
         const list = el('div', { className: 'list' });
         if (!view.places.some((place) => place.id === 0)) {
-            list.append(el('div', { className: 'muted', textContent: 'Tip: a waypoint on your GTA map shows up here.' }));
+            list.append(el('div', { className: 'muted', textContent: t('Tip: a waypoint on your GTA map shows up here.') }));
         }
         for (const place of view.places) {
-            list.append(row(el('span', { className: place.id === 0 ? 'dot square' : 'dot' }), place.name,
-                null, `from ${money(place.price)}`, () => action('dest', place.id)));
+            list.append(row(el('span', { className: place.id === 0 ? 'dot square' : 'dot' }), t(place.name),
+                null, t('from {price}', { price: money(place.price) }), () => action('dest', place.id)));
         }
         parts.push(list);
         return parts;
@@ -83,31 +133,31 @@ const screens = {
         if (!view.cars.some((car) => car.id === state.car)) state.car = view.cars[0].id;
         const list = el('div', { className: 'list' });
         for (const car of view.cars) {
-            list.append(row(carIcon(), car.name, car.info, money(car.price),
+            list.append(row(carIcon(), car.name, t(car.info), money(car.price),
                 () => { state.car = car.id; render(); }, car.id === state.car));
         }
         const modes = el('div', { className: 'seg' });
-        for (const [mode, label] of [['drive', 'Drive me there'], ['fast', 'Fast travel']]) {
+        for (const [mode, label] of [['drive', t('Drive me there')], ['fast', t('Fast travel')]]) {
             modes.append(el('button', { className: state.mode === mode ? 'on' : '', textContent: label,
                 onclick: () => { state.mode = mode; render(); } }));
         }
         return [
             el('div', { className: 'row' },
                 el('span', { className: 'dot square' }),
-                el('span', { className: 'grow' }, el('span', { className: 'muted', textContent: 'Destination' }),
-                    el('b', { textContent: view.dest.name })),
-                el('button', { className: 'muted', textContent: 'Change', onclick: () => action('back') })),
+                el('span', { className: 'grow' }, el('span', { className: 'muted', textContent: t('Destination') }),
+                    el('b', { textContent: t(view.dest.name) })),
+                el('button', { className: 'muted', textContent: t('Change'), onclick: () => action('back') })),
             list,
             modes,
-            button('Book now', 'primary', () => action('order', { car: state.car, mode: state.mode })),
+            button(t('Book now'), 'primary', () => action('order', { car: state.car, mode: state.mode })),
         ];
     },
 
     ride(view) {
         const ride = view.ride;
         const parts = [el('div', null,
-            el('h1', { textContent: ride.status }),
-            el('div', { className: 'muted', textContent: ride.hint || `To ${ride.dest.name}` }))];
+            el('h1', { textContent: t(ride.status) }),
+            el('div', { className: 'muted', textContent: ride.hint ? t(ride.hint) : t('To {place}', { place: t(ride.dest.name) }) }))];
         if (ride.driver) {
             parts.push(el('div', { className: 'driverCard' },
                 el('div', { className: 'avatar', textContent: ride.driverName.charAt(0) }),
@@ -119,14 +169,14 @@ const screens = {
                     ride.plate ? el('span', { className: 'plate', textContent: ride.plate }) : null)));
         }
         parts.push(el('div', { className: 'row' },
-            el('span', { className: 'grow' }, el('span', { className: 'muted', textContent: ride.paid ? 'Paid' : 'Pay when the ride starts' }),
-                el('b', { textContent: `${ride.car} to ${ride.dest.name}` })),
+            el('span', { className: 'grow' }, el('span', { className: 'muted', textContent: ride.paid ? t('Paid') : t('Pay when the ride starts') }),
+                el('b', { textContent: t('{car} to {place}', { car: ride.car, place: t(ride.dest.name) }) })),
             el('span', { className: 'price', textContent: money(ride.price) })));
 
         const main = ride.buttons.filter((b) => b.style === 'primary');
         const rest = ride.buttons.filter((b) => b.style !== 'primary' && b.style !== 'danger');
         const danger = ride.buttons.filter((b) => b.style === 'danger');
-        const make = (b) => button(b.label, b.style, () => action(b.action));
+        const make = (b) => button(t(b.label), b.style, () => action(b.action));
         parts.push(...main.map(make));
         if (rest.length) parts.push(el('div', { className: 'pair' }, ...rest.map(make)));
         parts.push(...danger.map(make));
@@ -229,17 +279,32 @@ function drawMap(instant) {
 
 const distance = (metres) => (metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${metres} m`);
 
+/* ---------- fit the app onto the phone screen ---------- */
+// FruityPhone draws its frame as a 420 x 840 picture; the screen inside is 400 x 820 with a 52 corner.
+function fitToPhone(layout) {
+    const phone = $('phone');
+    phone.classList.toggle('inPhone', !!layout);
+    if (!layout) {
+        phone.style.right = phone.style.bottom = document.documentElement.style.fontSize = '';
+        return;
+    }
+    const unit = (layout.h * window.innerHeight) / 840;
+    document.documentElement.style.fontSize = `${(400 * unit) / 23}px`; // the app is 23rem wide
+    phone.style.right = `${layout.right * window.innerWidth + 10 * unit}px`;
+    phone.style.bottom = `${layout.bottom * window.innerHeight + 10 * unit}px`;
+}
+
 /* ---------- render ---------- */
 function render() {
     const view = state.view;
     if (!view) return;
+    fitToPhone(view.layout);
     $('phone').classList.toggle('dark', view.theme === 'dark');
     $('phone').classList.toggle('light', view.theme === 'light');
     $('phone').style.setProperty('--car', view.service.colour || '#000');
-    $('themeBtn').classList.toggle('hidden', view.themeLocked);
     $('brand').textContent = view.service.name;
-    $('balance').textContent = view.balance === undefined || view.balance === null ? '' : `Balance ${money(view.balance)}`;
-    $('version').textContent = `Version ${view.version}`;
+    $('balance').textContent = view.balance === undefined || view.balance === null ? '' : t('Balance {amount}', { amount: money(view.balance) });
+    $('version').textContent = t('Version {version}', { version: view.version });
 
     const picture = `img/${view.map[view.theme]}`;
     if ($('map').getAttribute('src') !== picture) $('map').setAttribute('src', picture);
@@ -247,7 +312,7 @@ function render() {
     // keep the list where the player scrolled it
     const before = document.querySelector('#content .list');
     const scroll = before ? before.scrollTop : 0;
-    $('content').replaceChildren(...screens[view.screen](view));
+    $('content').replaceChildren(...screens[state.settings ? 'settings' : view.screen](view));
     const after = document.querySelector('#content .list');
     if (after) after.scrollTop = scroll;
 
@@ -260,7 +325,7 @@ function render() {
 let toastTimer;
 function toast(message) {
     if (!message) return;
-    $('toast').textContent = message;
+    $('toast').textContent = t(message);
     $('toast').classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 3500);
@@ -273,7 +338,7 @@ window.addEventListener('message', ({ data }) => {
     }
     if (data.type !== 'open' && data.type !== 'view') return;
     if (data.type === 'open') {
-        Object.assign(state, { spot: null, follow: true, stage: '', camera: null });
+        Object.assign(state, { spot: null, follow: true, stage: '', camera: null, settings: false });
         $('phone').classList.remove('hidden');
     }
     state.view = data.view;
@@ -286,12 +351,8 @@ window.addEventListener('message', ({ data }) => {
 
 /* ---------- input ---------- */
 $('closeBtn').onclick = () => post('close');
+$('settingsBtn').onclick = () => { state.settings = !state.settings; render(); };
 $('recenter').onclick = () => { state.follow = true; drawMap(false); };
-$('themeBtn').onclick = () => {
-    state.view.theme = state.view.theme === 'dark' ? 'light' : 'dark';
-    post('theme', { theme: state.view.theme });
-    render();
-};
 
 // the player can walk while the app is open, so keys must never press buttons
 window.addEventListener('keydown', (event) => {
@@ -336,6 +397,8 @@ $('mapbox').addEventListener('wheel', (event) => {
     state.camera.zoom = clampZoom(state.camera.zoom * (event.deltaY < 0 ? 1.25 : 0.8));
     drawMap(true);
 });
+
+window.addEventListener('resize', () => { if (state.view) render(); });
 
 // the map area changes height with the sheet
 new ResizeObserver(() => { if (state.view) drawMap(true); }).observe($('mapbox'));

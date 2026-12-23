@@ -1,9 +1,32 @@
 -- Small client helpers. Loaded first.
 Client = {}
 
-function Client.notify(message)
+--- What FruityPhone says about the player: { theme, lang, h, right, bottom }, or nil.
+function Client.phone()
+    local ok, result = pcall(function() return exports.FruityPhone:GetPhoneLayout() end)
+    return ok and type(result) == 'table' and result or nil
+end
+
+--- The player's choice ('phone', or a fixed value), kept on their PC.
+function Client.choice(key)
+    return GetResourceKvpString('pref_' .. key) or 'phone'
+end
+
+--- A player's own on/off setting. On until they switch it off.
+function Client.enabled(key)
+    return GetResourceKvpString('pref_' .. key) ~= 'off'
+end
+
+function Client.language()
+    local choice = Client.choice('language')
+    if choice ~= 'phone' then return choice end
+    local phone = Client.phone()
+    return phone and phone.lang or Config.Language
+end
+
+function Client.notify(message, ...)
     BeginTextCommandThefeedPost('STRING')
-    AddTextComponentSubstringPlayerName(message)
+    AddTextComponentSubstringPlayerName(Translate(Client.language(), message, ...))
     EndTextCommandThefeedPostTicker(false, true)
 end
 

@@ -20,7 +20,7 @@ RegisterNetEvent('fp_uber:road', function(reply, kind, point)
     elseif kind == 'dest' and ride.phase == 'riding' then
         local road = Uber.roadPoint(point, ride.dest, 300.0)
         if road then
-            ride.road = road
+            ride.road, ride.checked, ride.slowed = road, true, false
             Uber.setTask(ride, 'goto', road)
         end
     end
@@ -31,14 +31,14 @@ function Uber.start(src)
     if not ride or ride.phase ~= 'waiting' then return false, 'Your car is not waiting' end
     if GetVehiclePedIsIn(GetPlayerPed(src), false) ~= ride.veh then return false, 'Get in the car first' end
     if not ride.paid then
-        if not exports.FruityPhone:RemoveMoney(src, ride.price, 'Ride to ' .. ride.dest.name) then
+        if not exports.FruityPhone:RemoveMoney(src, ride.price, Translate(Uber.lang[src], 'Ride to %s', Translate(Uber.lang[src], ride.dest.name))) then
             return false, 'Not enough money'
         end
         ride.paid = true
     end
     Uber.setPhase(ride, 'riding')
     Uber.setTask(ride, 'goto', ride.road)
-    ride.refined, ride.slowed, ride.outAt = false, false, nil
+    ride.checked, ride.asks, ride.askedDrop, ride.slowed, ride.outAt = false, 0, 0, false, nil
     ride.lastPos, ride.movedAt = GetEntityCoords(ride.veh), os.time()
     return true
 end
@@ -52,7 +52,7 @@ function Uber.replace(src)
     ride.veh, ride.driver, ride.busy = nil, nil, false
     ride.token = Uber.nextToken()
     Uber.setPhase(ride, 'spawning')
-    TriggerClientEvent('fp_uber:findSpawn', src, ride.token, ride.road)
+    TriggerClientEvent('fp_uber:findSpawn', src, ride.token, ride.road, Uber.dropOff)
     return true
 end
 
@@ -108,6 +108,11 @@ local function setStuck(src, ride, stuck)
     ride.stuck = stuck
 end
 
+-- slower for the last metres to a curb, so the car can pull right up to it
+local function approachSpeed(point)
+    return point.curb and 6.0 or 8.0
+end
+
 -- one handler per phase; each may end the ride
 local phases = {}
 
@@ -117,7 +122,15 @@ function phases.coming(src, ride, c)
     setStuck(src, ride, left >= 25.0 and (c.now - ride.movedAt >= Config.StuckAfter or c.now - ride.bestAt >= 45))
     if left < ride.best - 15.0 then ride.best, ride.bestAt = left, c.now end
 
-    if close or left < 8.0 or (left < 25.0 and c.now - ride.movedAt >= 6) then
+    local there
+    if ride.pickup.curb then
+        -- drive up to the curb; settle for close by only once the car has stopped there
+        there = left < 3.5 or ((close or left < 25.0) and c.now - ride.movedAt >= 4)
+    else
+        there = close or left < 8.0 or (left < 25.0 and c.now - ride.movedAt >= 6)
+    end
+
+    if there then
         Uber.setTask(ride, 'stop')
         Uber.setPhase(ride, 'waiting')
         Uber.notify(src, 'Your car is here. Press F to get in.')
@@ -131,8 +144,8 @@ function phases.coming(src, ride, c)
         Uber.notify(src, 'Your driver could not reach you. Try again in the app.')
     elseif c.now - ride.askedAt >= 5 and Uber.dist2d(GetEntityCoords(c.ped), ride.askedFrom) > 25.0 then
         askPickup(src, ride) -- follow a rider who walked off
-    elseif left < 40.0 and ride.task.speed > 8.0 then
-        Uber.setTask(ride, 'goto', ride.pickup, 8.0)
+    elseif left < 40.0 and ride.task.speed > approachSpeed(ride.pickup) then
+        Uber.setTask(ride, 'goto', ride.pickup, approachSpeed(ride.pickup))
     end
 end
 
@@ -164,21 +177,30 @@ function phases.riding(src, ride, c)
     end
 
     local left = Uber.dist2d(c.carPos, ride.road)
+    local level = math.abs(c.carPos.z - ride.road.z) < 6.0 -- not on a bridge above or a road below
     setStuck(src, ride, ride.mode == 'drive' and c.seated and left >= 25.0
         and c.now - ride.movedAt >= Config.StuckAfter)
 
     if ride.mode == 'fast' then
         if c.seated and c.now - ride.phaseAt >= Config.FastDelay then Uber.fastTravel(src, ride) end
-    elseif left < 10.0 or (left < 25.0 and c.now - ride.movedAt >= 10) then
+        return
+    end
+
+    -- Road data is only detailed nearby, so the drop-off is checked (no tunnel or highway) on the way in.
+    if not ride.checked and ride.asks < 4 and left < 250.0 and c.now - ride.askedDrop >= 3 then
+        ride.asks, ride.askedDrop, ride.token = ride.asks + 1, c.now, Uber.nextToken()
+        TriggerClientEvent('fp_uber:findRoad', src, ride.token, 'dest', ride.dest, Uber.dropOff)
+    end
+    local mayStop = level and (ride.checked or ride.asks >= 4)
+
+    local reach, patience = 10.0, 10
+    if ride.road.curb then reach, patience = 3.5, 5 end
+    if mayStop and (left < reach or (left < 15.0 and c.now - ride.movedAt >= patience)) then
         Uber.setTask(ride, 'stop')
         Uber.setPhase(ride, 'arrived')
     elseif left < 40.0 and not ride.slowed then
         ride.slowed = true
-        Uber.setTask(ride, 'goto', ride.road, 8.0)
-    elseif left < 250.0 and not ride.refined then
-        -- road data is only detailed nearby, so look for the exact spot again
-        ride.refined, ride.token = true, Uber.nextToken()
-        TriggerClientEvent('fp_uber:findRoad', src, ride.token, 'dest', ride.dest)
+        Uber.setTask(ride, 'goto', ride.road, approachSpeed(ride.road))
     end
 end
 
