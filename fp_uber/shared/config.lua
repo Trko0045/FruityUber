@@ -10,7 +10,8 @@ Config.Currency = 'kr'
 Config.Services = {
     {
         id = 'uber', name = 'Uber', colour = '#000000', about = 'Order a car to anywhere',
-        base = 40, perKm = 25, driver = 'a_m_y_business_01',
+        base = 40, perKm = 25,
+        drivers = { male = 'a_m_y_business_01', female = 'a_f_y_business_01' },
         cars = {
             { name = 'UberX',   model = 'stanier',     multi = 1.0, info = '3 seats' },
             { name = 'Comfort', model = 'oracle2',     multi = 1.4, info = '3 seats' },
@@ -20,15 +21,26 @@ Config.Services = {
     },
     {
         id = 'taxi', name = 'Taxi', colour = '#f5c518', about = 'Call a taxi',
-        base = 30, perKm = 30, driver = 'a_m_m_socenlat_01',
+        base = 30, perKm = 30,
+        drivers = { male = 'a_m_m_socenlat_01', female = 'a_f_m_business_02' },
         cars = {
             { name = 'Taxi', model = 'taxi', multi = 1.0, info = '3 seats' },
         },
     },
 }
 
--- shown on the ride screen
-Config.DriverNames = { 'Mikkel', 'Sofie', 'Jonas', 'Amira', 'Lucas', 'Freja', 'Omar', 'Ida' }
+-- Who sees the settings (gear) button in the app: anyone with one of these ACE permissions.
+-- 'command' covers the usual txAdmin / group.admin setup. Add the one your phone admins have.
+Config.AdminAces = { 'fp_uber.admin', 'command' }
+
+-- Where rides may not end. These are the starting values; admins change them in the app.
+Config.DropOff = { noTunnels = true, noHighways = true }
+
+-- Shown on the ride screen. A name from 'female' always gets the service's female driver ped.
+Config.DriverNames = {
+    male = { 'Mikkel', 'Jonas', 'Lucas', 'Omar' },
+    female = { 'Sofie', 'Amira', 'Freja', 'Ida' },
+}
 
 Config.Places = { -- max 39. Coordinates are approximate, check them in game
     { name = 'Legion Square', x = 215.8,   y = -920.4,  z = 30.7 },
@@ -41,11 +53,12 @@ Config.DriveSpeed = 18.0       -- metres per second (about 65 km/h)
 Config.DrivingStyle = 524459   -- stops at lights, stays on roads (no dirt shortcuts)
 Config.Honk = true               -- driver honks twice when he arrives for you
 
--- The app's look. 'dark' or 'light'; players can switch with the button in the app, and it is remembered.
+-- The app sits on the FruityPhone screen, at the size set in /phonefit, and follows the phone's
+-- dark or light setting (FruityPhone 1.35.0 or newer). This is only used when the phone cannot say.
 Config.Theme = 'dark'
--- FruityPhone has no documented way for another resource to read the player's dark mode.
--- If yours does, return 'dark' or 'light' here and the app follows the phone instead.
-Config.PhoneTheme = function() return nil end
+-- 'en' or 'da'. The app follows the phone's language and players can change it in the app's settings;
+-- this is only used when the phone cannot say.
+Config.Language = 'en'
 
 -- map pictures in web/img/, the pixel in them where x=0, y=0 is, and metres per pixel
 Config.Map = { dark = 'map_dark.png', light = 'map_light.png', originX = 494.5, originY = 1299.8, metres = 5.69 }

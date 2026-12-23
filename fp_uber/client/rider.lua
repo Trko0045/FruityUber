@@ -54,7 +54,7 @@ CreateThread(function()
     end
 end)
 
-RegisterNetEvent('fp_uber:travel', function(x, y, z, index)
+RegisterNetEvent('fp_uber:travel', function(x, y, z, index, rules)
     DoScreenFadeOut(500)
     local giveUp = GetGameTimer() + 2000
     while not IsScreenFadedOut() and GetGameTimer() < giveUp do Wait(10) end
@@ -66,6 +66,17 @@ RegisterNetEvent('fp_uber:travel', function(x, y, z, index)
     RequestCollisionAtCoord(x, y, z)
     giveUp = GetGameTimer() + 5000
     while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < giveUp do Wait(10) end
+
+    -- now the roads here are loaded: never leave anyone in a tunnel or on a highway
+    Wait(500)
+    local drop = Client.dropOff({ x = x, y = y, z = z }, rules)
+    if drop and (drop.x ~= x or drop.y ~= y) then
+        x, y, z = drop.x, drop.y, drop.z
+        SetEntityCoords(ped, x, y, z + 1.0, false, false, false, false)
+        RequestCollisionAtCoord(x, y, z)
+        giveUp = GetGameTimer() + 5000
+        while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < giveUp do Wait(10) end
+    end
 
     -- step onto the pavement, spread out so passengers do not stack
     local found, safe = GetSafeCoordForPed(x, y, z, true, 16)

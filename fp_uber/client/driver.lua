@@ -20,15 +20,65 @@ RegisterNetEvent('fp_uber:blip', function(x, y, z, label)
     SetBlipCoords(blip, x, y, z)
 end)
 
-local function giveDriveTask(driver, veh, task)
+local function giveDriveTask(driver, veh, task, style)
+    style = style or task.style or Config.DrivingStyle
     StopBringVehicleToHalt(veh)
-    SetDriveTaskDrivingStyle(driver, task.style or Config.DrivingStyle)
-    if task.kind == 'goto' then
+    SetDriveTaskDrivingStyle(driver, style)
+    if task.kind == 'goto' and task.curb
+        and #(GetEntityCoords(veh) - vector3(task.x, task.y, task.z)) < 45.0 then
+        -- the long range task stops metres short, so the last stretch is driven precisely
+        TaskVehicleDriveToCoord(driver, veh, task.x, task.y, task.z, task.speed, 1.0,
+            GetEntityModel(veh), style, 1.5, 4.0)
+    elseif task.kind == 'goto' then
         TaskVehicleDriveToCoordLongrange(driver, veh, task.x, task.y, task.z,
-            task.speed, task.style, 4.0)
+            task.speed, style, 4.0)
     else
         TaskVehicleDriveWander(driver, veh, 14.0, Config.DrivingStyle)
     end
+end
+
+---------------------------------------------------------------- traffic
+
+local SWERVE = 4 -- driving style bit: steer around vehicles instead of only stopping for them
+
+-- the closest vehicle standing in our lane just in front of us
+local function vehicleAhead(veh)
+    local from, forward = GetEntityCoords(veh), GetEntityForwardVector(veh)
+    local nearest, nearestAlong = nil, 12.0
+    for _, other in ipairs(GetGamePool('CVehicle')) do
+        if other ~= veh then
+            local offset = GetEntityCoords(other) - from
+            local along = offset.x * forward.x + offset.y * forward.y
+            local aside = math.abs(offset.x * forward.y - offset.y * forward.x)
+            if along > 0.0 and along < nearestAlong and aside < 2.5 and math.abs(offset.z) < 3.0 then
+                nearest, nearestAlong = other, along
+            end
+        end
+    end
+    return nearest
+end
+
+-- Queuing is normal. Only drive around when what is ahead is not going to move:
+-- an empty car after 4 seconds, a car with a driver after 25. Never a queue at a red light.
+local function checkTraffic(driver, veh, task, state, now)
+    if state.passUntil then
+        if now < state.passUntil then return end
+        state.passUntil = nil
+        giveDriveTask(driver, veh, task)
+        return
+    end
+
+    local ahead = GetEntitySpeed(veh) < 0.5 and not IsVehicleStoppedAtTrafficLights(veh) and vehicleAhead(veh)
+    if not ahead or GetEntitySpeed(ahead) > 0.5 or IsVehicleStoppedAtTrafficLights(ahead) then
+        state.blockedAt = nil
+        return
+    end
+    state.blockedAt = state.blockedAt or now
+    local patience = IsVehicleSeatFree(ahead, -1) and 4000 or 25000
+    if now - state.blockedAt < patience then return end
+
+    state.blockedAt, state.passUntil, state.movedAt = nil, now + 8000, now
+    giveDriveTask(driver, veh, task, (task.style or Config.DrivingStyle) | SWERVE)
 end
 
 RegisterNetEvent('fp_uber:place', function(vehNet, point, heading, task)
@@ -78,6 +128,8 @@ RegisterNetEvent('fp_uber:task', function(vehNet, driverNet, seq, task)
         return
     end
     state.seen = now
+
+    if task.kind == 'goto' then checkTraffic(driver, veh, task, state, now) end
 
     -- never move the car from here: a new route is all a waiting driver gets
     if GetEntitySpeed(veh) > 1.5 or IsVehicleStoppedAtTrafficLights(veh) or task.kind ~= 'goto' then

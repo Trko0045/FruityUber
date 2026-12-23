@@ -70,6 +70,7 @@ local function buildView(src, session, toast)
         balance = balance and math.floor(balance),
     }
     session.shownRide = ride ~= nil
+    if Uber.isAdmin(src) then view.admin = Uber.dropOff end
 
     if ride then
         view.screen, view.ride = 'ride', rideView(ride)
@@ -139,6 +140,15 @@ function actions.order(src, session, data)
     return ok, why
 end
 
+-- admins only; checked here, whatever the app shows
+function actions.setting(src, _, data)
+    if not Uber.isAdmin(src) then return false, 'Admins only' end
+    if type(data) ~= 'table' or type(data.value) ~= 'boolean' or Config.DropOff[data.key] == nil then return false end
+    Uber.dropOff[data.key] = data.value
+    SetResourceKvp('dropoff_' .. data.key, data.value and '1' or '0')
+    return true, 'Saved'
+end
+
 function actions.start(src) return Uber.start(src) end
 function actions.replace(src) return Uber.replace(src) end
 function actions.expedite(src) return Uber.expedite(src) end
@@ -179,6 +189,10 @@ RegisterNetEvent('fp_uber:action', function(name, data)
     send(src, message)
 end)
 
+RegisterNetEvent('fp_uber:lang', function(code)
+    if type(code) == 'string' and (code == 'en' or Locales[code]) then Uber.lang[source] = code end
+end)
+
 RegisterNetEvent('fp_uber:closed', function()
     Uber.sessions[source] = nil
 end)
@@ -206,14 +220,11 @@ local function register()
     for _, service in ipairs(Config.Services) do
         local ok = exports.FruityPhone:RegisterApp(
             { id = service.id, name = service.name, icon = 'map', colour = service.colour,
-              about = service.about, category = 'Services' },
-            function(src, action) -- FruityPhone handler: must not Wait
+              about = Translate(Config.Language, service.about), category = 'Services' },
+            function(src) -- FruityPhone handler: must not Wait
                 open(src, service)
-                return {
-                    title = service.name, text = 'Version ' .. VERSION,
-                    items = { { label = 'Open ' .. service.name, action = 'open' } },
-                    replace = action ~= 'home',
-                }
+                -- the app's own screen covers this page, and closing it sends the phone home
+                return { title = service.name, items = {} }
             end)
         if not ok then print(('[fp_uber] FruityPhone did not accept the app "%s"'):format(service.id)) end
     end
@@ -229,7 +240,7 @@ AddEventHandler('playerDropped', function()
     local ride = Uber.orders[src]
     if ride then Uber.removeEntities(ride) end
     Uber.orders[src], Uber.sessions[src], Uber.waypoints[src] = nil, nil, nil
-    Uber.lastOrder[src], lastAction[src], lastWaypoint[src] = nil, nil, nil
+    Uber.lastOrder[src], Uber.lang[src], lastAction[src], lastWaypoint[src] = nil, nil, nil, nil
 end)
 
 AddEventHandler('onResourceStop', function(resource)

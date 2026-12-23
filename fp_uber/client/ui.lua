@@ -1,17 +1,25 @@
 -- The app window: focus, theme and messages between the page and the server.
 
 local isOpen = false
+local layout   -- the phone screen and settings, asked from FruityPhone when the app opens
+local lastView -- so a settings change shows at once
 
-local function theme()
-    local phone = Config.PhoneTheme()
-    if phone == 'dark' or phone == 'light' then return phone, true end
-    return GetResourceKvpString('theme') or Config.Theme, false
+local function coverPhone(state)
+    pcall(function() exports.FruityPhone:SetPhoneCovered(state) end)
 end
 
 local function send(kind, view)
+    lastView = view
     local pos = GetEntityCoords(PlayerPedId())
+    local theme, language = Client.choice('theme'), Client.choice('language')
     view.me = { x = pos.x, y = pos.y }
-    view.theme, view.themeLocked = theme()
+    view.prefs = { theme = theme, language = language,
+        safe = Client.enabled('safe'), curb = Client.enabled('curb') }
+    view.theme = theme ~= 'phone' and theme or (layout and layout.theme) or Config.Theme
+    view.language = Client.language()
+    view.phoneLanguage = layout ~= nil and layout.lang ~= nil -- FruityPhone 1.36.0 or newer
+    view.strings = Locales[view.language] or {}
+    view.layout = layout and layout.h and layout or nil
     SendNUIMessage({ type = kind, view = view })
 end
 
@@ -25,11 +33,33 @@ local BLOCKED = {
     199, 200, 322,                    -- pause menu (Esc closes the app)
 }
 
+-- Leave the app's list page behind, so the phone shows its home screen. This is the command behind
+-- the phone's own Home key; it only works while the phone is open and no longer covered.
+local function phoneHome()
+    local function isPhoneOpen()
+        local ok, open = pcall(function() return exports.FruityPhone:isPhoneOpen() end)
+        return ok and open
+    end
+    if isPhoneOpen() then return ExecuteCommand('fruityphonehome') end
+    CreateThread(function() -- the phone was put away with the app open: do it when it comes out again
+        while not isOpen and GetResourceState('FruityPhone') == 'started' do
+            if isPhoneOpen() then
+                Wait(200)
+                if not isOpen then ExecuteCommand('fruityphonehome') end
+                return
+            end
+            Wait(500)
+        end
+    end)
+end
+
 local function close()
     if not isOpen then return end
     isOpen = false
     SetNuiFocusKeepInput(false)
     SetNuiFocus(false, false)
+    coverPhone(false)
+    phoneHome()
     SendNUIMessage({ type = 'close' })
     TriggerServerEvent('fp_uber:closed')
 end
@@ -50,6 +80,9 @@ end
 RegisterNetEvent('fp_uber:open', function(view)
     local wasOpen = isOpen
     isOpen = true
+    layout = Client.phone()
+    TriggerServerEvent('fp_uber:lang', Client.language())
+    coverPhone(true) -- before taking focus, or the phone closes itself
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(true)
     send('open', view)
@@ -59,6 +92,9 @@ end)
 RegisterNetEvent('fp_uber:view', function(view)
     if isOpen then send('view', view) end
 end)
+
+AddEventHandler('FruityPhone:closed', close)
+AddEventHandler('FruityPhone:uncovered', close)
 
 RegisterNUICallback('close', function(_, cb)
     cb({})
@@ -70,9 +106,20 @@ RegisterNUICallback('action', function(data, cb)
     if type(data.name) == 'string' then TriggerServerEvent('fp_uber:action', data.name, data.data) end
 end)
 
-RegisterNUICallback('theme', function(data, cb)
+-- settings from the app: only known keys and values are stored
+local PREFS = {
+    theme = { phone = true, dark = true, light = true },
+    language = { phone = true, en = true, da = true },
+    safe = { on = true, off = true },
+    curb = { on = true, off = true },
+}
+
+RegisterNUICallback('pref', function(data, cb)
     cb({})
-    if data.theme == 'dark' or data.theme == 'light' then SetResourceKvp('theme', data.theme) end
+    if not PREFS[data.key] or not PREFS[data.key][data.value] then return end
+    SetResourceKvp('pref_' .. data.key, data.value)
+    TriggerServerEvent('fp_uber:lang', Client.language())
+    if isOpen and lastView then send('view', lastView) end
 end)
 
 -- the page sends a game position picked on the map; snap it to a road before the server sees it
@@ -88,5 +135,6 @@ AddEventHandler('onResourceStop', function(resource)
     if resource == GetCurrentResourceName() and isOpen then
         SetNuiFocusKeepInput(false)
         SetNuiFocus(false, false)
+        coverPhone(false)
     end
 end)
